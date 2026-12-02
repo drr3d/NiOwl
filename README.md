@@ -249,6 +249,9 @@ to coding agents. When NIRINA runs on the same PC:
   until you run `pair` yourself.
 - A bot behind NIRINA's bot gateway has its own plugin API address (shown in the Connected agents tab). Pair with it
   using `--url` or `NIOWL_URL`. One token per client and bot.
+- **Same tools inside NIRINA.** NIRINA's own agents get `niowl_search` and `niowl_get` with the same names,
+  descriptions and parameters, read from this plugin's `tools.json`, so notes saved by a coding agent here are found by
+  NIRINA's agents too (after pairing).
 
 ## Configuration
 
