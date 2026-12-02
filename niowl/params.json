@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "_about": "Tunable numbers of the NiOwl plugin. Each entry: id, group, label, type (int or float), default, min, max, unit, help. The page Settings dialog is built from this file; user values are saved in view.json next to the token file and checked against min/max here. Edit defaults and limits here, not in the Python code. Values that must stay equal to NIRINA's NiOwl (topic model) are marked in help.",
+  "groups": [
+    {"id": "topics", "label": "Topics", "help": "How notes are grouped into topics and keywords. A change rebuilds the topics."},
+    {"id": "graph", "label": "Graph", "help": "What the knowledge graph draws."},
+    {"id": "ontology", "label": "Ontology", "help": "One \"Propose\" run in the Ontology tab. Each judged term or pair is one AI call."},
+    {"id": "page", "label": "Page and connection", "help": "The local page server and the connection to NIRINA."}
+  ],
+  "params": [
+    {"id": "max_topics", "group": "topics", "label": "Most topics", "type": "int", "default": 12, "min": 2, "max": 30, "help": "Upper limit; fewer topics are used when there are few notes."},
+    {"id": "max_notes", "group": "topics", "label": "Notes used (newest)", "type": "int", "default": 800, "min": 50, "max": 2000, "help": "Only the newest notes build the topics; the maximum keeps the page fast."},
+    {"id": "topic_vocabulary", "group": "topics", "label": "Vocabulary size", "type": "int", "default": 4000, "min": 500, "max": 20000, "help": "Most frequent words used to compare notes (TF-IDF). Same as NIRINA by default."},
+    {"id": "topic_words_per_note", "group": "topics", "label": "Keywords per note", "type": "int", "default": 8, "min": 3, "max": 20, "help": "Keywords kept for each note. Same as NIRINA by default."},
+    {"id": "topic_words", "group": "topics", "label": "Words per topic", "type": "int", "default": 40, "min": 5, "max": 100, "help": "Words that describe one topic (word of mouth)."},
+    {"id": "topic_cloud_words", "group": "topics", "label": "Word cloud size", "type": "int", "default": 80, "min": 10, "max": 300, "help": "Words in the overall word cloud."},
+    {"id": "related_notes", "group": "topics", "label": "Related notes", "type": "int", "default": 5, "min": 1, "max": 20, "help": "Related notes shown for a note, and very-similar links kept per note in the graph."},
+    {"id": "related_min", "group": "topics", "label": "Related: minimum similarity", "type": "float", "default": 0.15, "min": 0.01, "max": 0.9, "help": "Cosine similarity a note needs to count as related (0 to 1)."},
+    {"id": "kmeans_rounds", "group": "topics", "label": "Grouping rounds", "type": "int", "default": 40, "min": 5, "max": 200, "help": "k-means refinement rounds."},
+    {"id": "kmeans_seed", "group": "topics", "label": "Grouping seed", "type": "int", "default": 7, "min": 0, "max": 1000000, "help": "Fixed start so the same notes give the same topics."},
+    {"id": "topics_time_cap", "group": "topics", "label": "Grouping time limit", "type": "float", "default": 20.0, "min": 2.0, "max": 300.0, "unit": "s", "help": "Grouping stops refining after this; the result stays valid."},
+    {"id": "topics_wait", "group": "topics", "label": "Wait for fresh topics", "type": "float", "default": 1.5, "min": 0.0, "max": 30.0, "unit": "s", "help": "How long Topics and Graph wait for a rebuild before showing the last result."},
+    {"id": "graph_max_notes", "group": "graph", "label": "Notes drawn", "type": "int", "default": 300, "min": 5, "max": 1500, "help": "Newest notes drawn in the graph; older ones are counted, not drawn."},
+    {"id": "graph_words_per_topic", "group": "graph", "label": "Keywords per topic", "type": "int", "default": 6, "min": 1, "max": 30, "help": "Keyword nodes drawn around each topic."},
+    {"id": "graph_max_entities", "group": "graph", "label": "Technical names drawn", "type": "int", "default": 60, "min": 1, "max": 400, "help": "Most used technical names (tables, files, functions) drawn."},
+    {"id": "graph_similar", "group": "graph", "label": "Very similar: minimum", "type": "float", "default": 0.6, "min": 0.2, "max": 0.99, "help": "Cosine similarity for a dashed very-similar link between two notes."},
+    {"id": "onto_candidates", "group": "ontology", "label": "Terms judged per run", "type": "int", "default": 12, "min": 1, "max": 50, "help": "Candidate terms (most talked about first) asked about in one run."},
+    {"id": "onto_pairs", "group": "ontology", "label": "Pairs judged per run", "type": "int", "default": 20, "min": 0, "max": 60, "help": "Concept pairs (sharing notes) asked about for a relation. 0 = concepts only."},
+    {"id": "onto_evidence", "group": "ontology", "label": "Evidence notes per question", "type": "int", "default": 3, "min": 1, "max": 6, "help": "Note excerpts sent with each question."},
+    {"id": "onto_stop_after", "group": "ontology", "label": "Stop after failures in a row", "type": "int", "default": 3, "min": 1, "max": 20, "help": "A run stops when the engine fails this many times in a row (login gone, no key)."},
+    {"id": "page_idle", "group": "page", "label": "Page server idle stop", "type": "int", "default": 3600, "min": 300, "max": 86400, "unit": "s", "help": "The page server stops after this long without a request. Applies from its next start."},
+    {"id": "nirina_check_ttl", "group": "page", "label": "NIRINA check reuse", "type": "float", "default": 15.0, "min": 1.0, "max": 300.0, "unit": "s", "help": "How long the page reuses the last \"is NIRINA running\" check."},
+    {"id": "nirina_timeout", "group": "page", "label": "NIRINA request timeout", "type": "float", "default": 20.0, "min": 3.0, "max": 120.0, "unit": "s", "help": "Waiting time for one request to NIRINA."},
+    {"id": "hook_timeout", "group": "page", "label": "Session-start check timeout", "type": "float", "default": 2.5, "min": 0.5, "max": 6.0, "unit": "s", "help": "The session-start hook waits this long for NIRINA, so a session never starts slowly. At most 6 s: Claude Code stops the hook after 10 s."}
+  ]
+}

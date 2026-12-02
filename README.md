@@ -51,6 +51,8 @@ and again, and good answers stay buried in old transcripts. NiOwl gives agents a
 - **Grounded.** Answers cite numbered sources `[n]`, so you can open the note behind every claim.
 - **Yours.** Notes stay on your machine (SQLite). Nothing leaves it unless you connect NIRINA or press "AI summary".
 - **Small.** One MCP server in standard-library Python, seven tools, five skills, no dependencies.
+- **Curated.** An AI proposes concepts and typed relations from your notes, each with evidence; nothing counts until
+  you approve it.
 
 ## Features
 
@@ -61,7 +63,9 @@ and again, and good answers stay buried in old transcripts. NiOwl gives agents a
 | Ask | Numbered sources for a question; the host agent writes the answer and cites `[n]` (no extra LLM tokens) |
 | Page | A local web page to browse, search, read, add, delete and download notes as `.md` |
 | Topics | "Word of mouth" keyword clouds (global and per topic), notes grouped into topics by k-means, topics named by c-TF-IDF, related notes |
-| Graph | An interactive graph of topics, keywords, technical names (tables, files, functions) and notes |
+| Graph | An interactive graph of topics, keywords, technical names (tables, files, functions), notes and ontology concepts |
+| Ontology | Concepts and typed relations proposed by an AI engine from your most talked-about terms, each with note evidence; approve, reject, edit or add by hand; a schema check and an audit log |
+| Settings | Every tunable number (topics, graph, ontology run size, timeouts) in one form, from `params.json` |
 | AI summary | One-click summary of the notes found for a search, with citations, using Claude Code, NIRINA, or your own API key |
 | NIRINA | Optional pairing with a local NIRINA: notes are copied there, and searches also cover NIRINA's saved answers, Knowledge Base and bot memory (if allowed) |
 | Hooks | A one-line "NiOwl is available" context at session start; an optional "suggest saving" reminder after long sessions |
@@ -73,9 +77,9 @@ and again, and good answers stay buried in old transcripts. NiOwl gives agents a
    |  skills (niowl, niowl-search, niowl-save, niowl-ask, niowl-page)
    |  MCP tools over stdio
    v
- niowl_mcp.py  (Python standard library only)
-   |-- local store: niowl.db  (SQLite + FTS5 + trigram index)
-   |-- local page:  http://127.0.0.1:47711  (search, topics, graph, AI summary)
+ niowl_mcp.py -> niowl_lib/  (Python standard library only)
+   |-- local store: niowl.db  (SQLite + FTS5 + trigram index; ontology tables)
+   |-- local page:  http://127.0.0.1:47711  (search, topics, graph, ontology, AI summary, settings)
    '-- optional:    NIRINA plugin API on 127.0.0.1  (pairing token, one-way sync, combined search)
 ```
 
@@ -186,7 +190,12 @@ to verify it. Never put secrets in a note; secret-looking values are replaced wi
 - **Topics**: a keyword cloud for all notes and per topic, zoom 8 / 16 / 32 words, click a word to search.
 - **Graph**: topic, keyword, technical-name and note nodes; pan, zoom, drag, legend toggles, find, a node card and
   "Read note".
-- **Settings** (⚙): AI summary engines and API keys, and the limits for topics ("Most topics", "Notes used").
+- **Ontology**: "Propose" asks an AI engine (Claude Code CLI or your own API key) about the most talked-about terms,
+  one question per term with numbered note excerpts as evidence, then about pairs of concepts that share notes. Review
+  the proposals (approve, reject, edit, add by hand, in bulk), open the evidence notes, cancel a run, and let skipped
+  terms be judged again. A relation counts only when both concepts are approved and the schema allows it.
+- **Settings** (⚙): AI summary engines and API keys, and every tunable number in groups (Topics, Graph, Ontology, Page
+  and connection), each with help, default, range and a reset button. An empty field means the default.
 - **Sync now** when paired with NIRINA.
 
 **Search engine.** SQLite FTS5 (external content, text stored once) with prefix indexes for type-ahead; weighted BM25
@@ -196,6 +205,13 @@ a trigram index as the fallback for typos, partial words and compound names; sni
 **Topics and graph.** TF-IDF keywords (including two-word phrases seen in at least two notes), cosine k-means with a
 fixed seed (stable results), topic names by c-TF-IDF, related notes per note. Pure Python; the model is built in a
 background thread and cached per store revision, so the page never waits (about 1 s for 800 notes).
+
+**Ontology.** Classes (concept, decision, problem, solution, tool, component, role, project, data) and relations
+(is a, part of, uses, causes, fixes, conflicts with, same as, related to) with domain / range are defined in
+`ontologi_skema.json`; the prompts are in `prompt_ontologi.json`. Synonyms are kept only when they literally appear in
+the evidence. Rejecting a concept rejects its relations; sending an approved concept back to proposed does the same for
+its approved relations. Every change is appended to a hash-chained audit log (`onto_audit.jsonl`). Approved concepts
+appear in the graph as purple boxes (dashed while proposed), linked by relations and to their evidence notes.
 
 ## AI summary
 
@@ -267,7 +283,8 @@ python niowl/mcp/niowl_mcp.py forget            # drop the token (synced notes b
 | `tokens.json` | NIRINA pairing tokens and hook settings (user-only permissions where the OS supports it) |
 | `ui.json` | The per-user key of the local page |
 | `ai.json` / `ai_key.json` | AI summary settings / API keys per profile (`ai_key.json` is user-only) |
-| `view.json` | Limits for topics and graph |
+| `view.json` | Your values for the numbers in Settings (only the ones that differ from `params.json`) |
+| `onto_audit.jsonl` / `onto_last.json` | Ontology audit log (hash chain) / summary of the last proposal run |
 
 All of them are in `%LOCALAPPDATA%\NiOwl\` on Windows and `~/.config/niowl/` elsewhere (override with `NIOWL_CONFIG`
 / `NIOWL_DB`).
@@ -324,11 +341,18 @@ niowl/                            the plugin (one source for every host)
   .claude-plugin/plugin.json
   .mcp.json                       MCP server "niowl" (generic; the installer writes the real interpreter path)
   hooks/hooks.json                SessionStart (on) + Stop "suggest saving" (off unless opted in)
-  mcp/niowl_mcp.py                MCP server, local page server, pairing CLI and hooks (standard library only)
+  mcp/niowl_mcp.py                entry point (MCP server, local page server, pairing CLI, hooks); standard library only
+  mcp/niowl_lib/                  the code, one module per area: config, client, fmt, store, params, topics,
+                                  page / page_api / page_server, ai_config / ai_engines / ai_jobs, onto / onto_jobs,
+                                  tools, server, hooks, cli
   mcp/niowl_stopwords.txt         stop words for keywords and topics (English + Indonesian)
+  params.json                     every tunable number (default, min, max, label, group, help); the Settings form source
   prompt.json                     AI summary prompt text
+  prompt_ontologi.json            ontology prompts (concept judge, relation judge)
+  ontologi_skema.json             ontology schema: classes and typed relations with domain / range
   skills/                         niowl, niowl-search, niowl-save, niowl-ask, niowl-page (SKILL.md each)
-  ui/                             the local page (index.html, app.js, views.js, niowl.css, logo PNGs; no build step)
+  ui/                             the local page (index.html, app.js, views.js, onto.js, settings.js, niowl.css, logo
+                                  PNGs; no build step)
 assets/niowl.png                  the NiOwl mascot, full resolution
 install.ps1 / install.sh          thin wrappers that find Python and run installer/niowl_install.py
 installer/niowl_install.py        install / uninstall / update / status / pair
@@ -343,9 +367,9 @@ answer by walking concept → evidence → cited answer instead of keyword match
 | Stage | Content |
 |---|---|
 | O0 Plugin parity | Done (0.4; 0.4.1 adds the mascot): topics, word of mouth, clustering, graph, related notes, AI summary |
-| O1 Ontology data model | Concepts, typed relations, evidence links, status (draft → approved / rejected), provenance, versioned schema |
-| O2 Extraction | Candidate concepts from topics, keywords and technical names; one question per prompt (CQ-by-CQ style), low temperature |
-| O3 Human curation | Approval queue, bulk approve / reject / edit, proposed edges shown dashed in the graph until approved |
+| O1 Ontology data model | Done (0.5): concepts, typed relations, evidence links, status (proposed → approved / rejected), provenance, versioned schema, audit log |
+| O2 Extraction | Done (0.5): candidate concepts from topics, keywords and technical names; one question per prompt (CQ-by-CQ style) |
+| O3 Human curation | Done (0.5): approval queue, bulk approve / reject / edit, proposed edges shown dashed in the graph until approved |
 | O4 Neuro-symbolic checks | OOPS!-style rules (is-a cycles, orphans, empty definitions, duplicate labels, domain/range violations); errors fed back to the model |
 | O5 Alignment | Duplicates and synonyms by vectors and scores; only uncertain pairs go to an LLM as an oracle, the rest automatic or human |
 | O6 Population | New notes classified into approved concepts automatically |

@@ -1,8 +1,8 @@
 // NiOwl local page: Topics ("word of mouth" keyword clouds + topic cards) and the knowledge Graph, ported from NiOwl in
 // NIRINA (konsol/web/niowl_topik.js, niowl_graf.js). DOM only (textContent, CSSOM styles), no innerHTML, no libraries.
 const NS = 'http://www.w3.org/2000/svg';
-const KINDS = [['topic', 'Topic'], ['keyword', 'Keyword'], ['entity', 'Technical name'], ['note', 'Note']];
-const LENGTH = {topic_keyword: 95, member: 135, keyword: 150, entity: 165, similar: 80};
+const KINDS = [['topic', 'Topic'], ['keyword', 'Keyword'], ['entity', 'Technical name'], ['note', 'Note'], ['concept', 'Concept']];
+const LENGTH = {topic_keyword: 95, member: 135, keyword: 150, entity: 165, similar: 80, relation: 150, evidence: 120};
 const ZOOM_NOTE_LABELS = 1.9, ZOOM_KEYWORD_LABELS = 0.6;
 const WORDS_ZOOM = {1: 8, 2: 16, 3: 32};
 const CLOUD_ZOOM = {1: 25, 2: 50, 3: 80};
@@ -10,6 +10,8 @@ const ZOOM_LABEL = {1: 'Overview', 2: 'Medium', 3: 'Detailed'};
 const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#a855f7', '#14b8a6', '#f97316', '#84cc16',
   '#ec4899', '#3b82f6', '#eab308', '#22c55e', '#8b5cf6', '#06b6d4', '#d946ef', '#f43f5e', '#65a30d', '#0891b2', '#c026d3'];
 const ENTITY_COLOR = '#8b95a7';
+const CONCEPT_COLOR = '#8b5cf6';
+const relName = id => String(id || '').replace(/_/g, ' ');
 
 let C = null;                                                  // context from app.js
 export const topicColor = id => (id === null || id === undefined) ? ENTITY_COLOR : PALETTE[Math.abs(Number(id)) % PALETTE.length];
@@ -147,8 +149,8 @@ function wireGraph() {
   if (G.wired) return;
   G.wired = true;
   document.getElementById('graph-kinds').replaceChildren(...KINDS.map(([k, label]) => {
-    const b = C.el('button', {class: 'chip', type: 'button', 'aria-pressed': 'true'}, C.el('span', {class: 'dot-k'}), label);
-    b.firstChild.style.background = k === 'entity' ? ENTITY_COLOR : k === 'note' ? 'var(--muted)' : 'var(--accent)';
+    const b = C.el('button', {class: 'chip', type: 'button', 'aria-pressed': 'true', 'data-kind': k}, C.el('span', {class: 'dot-k'}), label);
+    b.firstChild.style.background = k === 'entity' ? ENTITY_COLOR : k === 'concept' ? CONCEPT_COLOR : k === 'note' ? 'var(--muted)' : 'var(--accent)';
     b.addEventListener('click', () => {
       if (G.shown.has(k)) G.shown.delete(k); else G.shown.add(k);
       b.setAttribute('aria-pressed', String(G.shown.has(k)));
@@ -173,7 +175,9 @@ export async function loadGraph(force = false) {
   try {
     const d = await C.api('/api/graph');
     if (seq !== G.seq) return;
-    const sig = JSON.stringify([(d.nodes || []).length, (d.edges || []).length, d.count]);
+    const sig = JSON.stringify([(d.nodes || []).length, (d.edges || []).length, d.count,
+      (d.nodes || []).filter(x => x.kind === 'concept').map(x => [x.id, x.status, x.label, x.class]),
+      (d.edges || []).filter(x => x.kind === 'relation').map(x => [x.id, x.status])]);
     const same = keep && sig === G.sig && !!G.data;
     G.data = d; G.sig = sig;
     clearTimeout(G.poll);
@@ -189,6 +193,7 @@ function radius(s) {
   if (s.kind === 'topic') return 14 + Math.sqrt(s.weight || 1) * 4;
   if (s.kind === 'keyword') return 4 + (s.weight || 1) * 1.2;
   if (s.kind === 'entity') return 5 + Math.min(6, Math.sqrt(s.weight || 1) * 1.5);
+  if (s.kind === 'concept') return 8 + Math.min(8, (s.weight || 1) * 1.5);
   return 5.5;
 }
 
@@ -197,6 +202,7 @@ function build(keep) {
   const d = G.data, c = d.count || {}, tr = d.trimmed || {};
   document.getElementById('graph-info').textContent = (d.nodes || []).length
     ? `${plural(c.topic || 0, 'topic')} · ${plural(c.keyword || 0, 'keyword')} · ${plural(c.entity || 0, 'technical name')} · ${plural(c.note || 0, 'note')}`
+      + (c.concept ? ` · ${plural(c.concept, 'concept')}` : '')
       + (tr.notes ? ` · ${plural(tr.notes, 'older note')} not drawn` : '') : 'No notes yet.';
   const topics = (d.nodes || []).filter(s => s.kind === 'topic');
   const nT = Math.max(1, topics.length), centre = new Map();
@@ -223,7 +229,10 @@ function build(keep) {
   G.alpha = 1;
   cancelAnimationFrame(G.raf);
   G.raf = requestAnimationFrame(step);
-  G.sel = G.map.get(prev) || null;
+  const wanted = G.want && G.map.get(G.want);
+  G.want = null;                                         // one attempt: never steals a later selection
+  G.sel = wanted || G.map.get(prev) || null;
+  if (wanted) showKind(wanted.kind);
   if (G.sel) select(G.sel); else summaryPanel();
 }
 
@@ -270,18 +279,25 @@ function heat(a = 0.3) {
 
 function draw() {
   const canvas = document.getElementById('graph-canvas');
-  G.svg = svg('svg', {role: 'application', 'aria-label': 'NiOwl knowledge graph. Tab moves between topics and notes, Enter shows details.'});
+  G.svg = svg('svg', {role: 'application', 'aria-label': 'NiOwl knowledge graph. Tab moves between topics, notes and concepts; Enter or Space shows details.'});
   G.world = svg('g');
   const gE = svg('g'), gN = svg('g');
-  for (const e of G.edges) { e.el = svg('line', {class: 'edge ' + e.kind}); gE.append(e.el); }
+  for (const e of G.edges) {
+    e.el = svg('line', {class: 'edge ' + e.kind + (e.status === 'proposed' ? ' proposed' : '')});
+    if (e.kind === 'relation') { const t = svg('title'); t.textContent = `${e.A.label} —${relName(e.relation)}→ ${e.B.label}`
+      + (e.status === 'proposed' ? ' (proposed)' : ''); e.el.append(t); }
+    gE.append(e.el);
+  }
   for (const s of G.nodes) {
-    const focus = s.kind === 'note' || s.kind === 'topic';
-    const g = svg('g', {class: 'node ' + s.kind, tabindex: focus ? '0' : null, role: focus ? 'button' : null,
-      'aria-label': focus ? `${s.kind === 'topic' ? 'Topic' : 'Note'}: ${s.label}` : null});
+    const focus = s.kind === 'note' || s.kind === 'topic' || s.kind === 'concept';
+    const g = svg('g', {class: 'node ' + s.kind + (s.status === 'proposed' ? ' proposed' : ''), tabindex: focus ? '0' : null,
+      role: focus ? 'button' : null,
+      'aria-label': focus ? `${{topic: 'Topic', note: 'Note', concept: 'Concept'}[s.kind]}: ${s.label}` : null});
     const shape = s.kind === 'entity'
       ? svg('rect', {x: -s.r, y: -s.r, width: s.r * 2, height: s.r * 2, rx: 2, transform: 'rotate(45)'})
+      : s.kind === 'concept' ? svg('rect', {x: -s.r * 1.3, y: -s.r * 0.8, width: s.r * 2.6, height: s.r * 1.6, rx: 4})
       : svg('circle', {r: s.r});
-    shape.style.fill = s.kind === 'entity' ? ENTITY_COLOR : topicColor(s.topic);
+    shape.style.fill = s.kind === 'entity' ? ENTITY_COLOR : s.kind === 'concept' ? CONCEPT_COLOR : topicColor(s.topic);
     if (s.kind === 'keyword') shape.style.fillOpacity = '0.75';
     if (s.kind === 'note') shape.style.fillOpacity = '0.9';
     const label = svg('text', {x: s.r + 4, y: 4});
@@ -294,7 +310,7 @@ function draw() {
     g.addEventListener('pointerleave', () => highlight(G.sel));
     g.addEventListener('pointerdown', ev => startDrag(ev, s));
     g.addEventListener('click', ev => { ev.stopPropagation(); if (!G.drag?.moved) select(s); });
-    g.addEventListener('keydown', ev => { if (ev.key === 'Enter') select(s); });
+    g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(s); } });
     s.el = g;
     gN.append(g);
   }
@@ -423,7 +439,7 @@ const noteItem = s => C.el('li', {}, C.el('button', {class: 'link', type: 'butto
 
 function summaryPanel() {
   document.getElementById('graph-panel').replaceChildren(C.el('div', {class: 'kicker', text: 'Summary'}), C.el('h3', {text: 'Your knowledge map'}),
-    C.el('p', {class: 'muted small', text: 'Large topics sit in the middle of their cluster; color = topic. Keywords connect notes about the same thing, technical names (tables, files, functions) connect across topics, dashed lines = very similar notes.'}),
+    C.el('p', {class: 'muted small', text: 'Large topics sit in the middle of their cluster; color = topic. Keywords connect notes about the same thing, technical names (tables, files, functions) connect across topics, dashed lines = very similar notes. Purple boxes are ontology concepts (dashed = still proposed), linked by their relations and to the notes that are their evidence.'}),
     C.el('ul', {class: 'legend'}, ...KINDS.map(([k, label]) => C.el('li', {class: 'lg-' + k}, C.el('span', {class: 'lg-mark'}), label))));
 }
 
@@ -432,9 +448,21 @@ function select(s) {
   highlight(s);
   const nb = [...(G.nb.get(s.id) || [])].map(id => G.map.get(id)).filter(Boolean);
   const notes = nb.filter(x => x.kind === 'note').sort((a, b) => (b.created || 0) - (a.created || 0));
-  const kindLabel = {topic: 'Topic', keyword: 'Keyword', entity: 'Technical name', note: 'Note'}[s.kind];
+  const kindLabel = {topic: 'Topic', keyword: 'Keyword', entity: 'Technical name', note: 'Note', concept: 'Concept'}[s.kind];
   const out = [C.el('div', {class: 'kicker', text: kindLabel}), C.el('h3', {text: s.label})];
-  if (s.kind === 'note') {
+  if (s.kind === 'concept') {
+    out.push(C.el('p', {class: 'muted small', text: `${relName(s.class)} · ${s.status}`}));
+    if (s.definition) out.push(C.el('p', {class: 'small', text: s.definition}));
+    const rels = G.edges.filter(e => e.kind === 'relation' && (e.A === s || e.B === s));
+    if (rels.length) out.push(C.el('p', {class: 'muted small', text: 'Relations:'}), C.el('ul', {class: 'topic-notes'}, ...rels.map(e => {
+      const other = e.A === s ? e.B : e.A;
+      return C.el('li', {class: 'graph-rel'}, e.A === s ? '' : '← ', C.el('span', {class: 'muted', text: relName(e.relation) + (e.status === 'proposed' ? ' (proposed) ' : ' ')}),
+        e.A === s ? '→ ' : '', C.el('button', {class: 'link', type: 'button', text: other.label, onclick: () => select(other)}));
+    })));
+    if (notes.length) out.push(C.el('p', {class: 'muted small', text: `Evidence (${plural(notes.length, 'note')}):`}), C.el('ul', {class: 'topic-notes'}, ...notes.map(noteItem)));
+    out.push(C.el('div', {class: 'row'}, C.el('button', {class: 'quiet', type: 'button', text: 'Open in the Ontology tab', onclick: () => C.show('onto')}),
+      C.el('button', {class: 'quiet', type: 'button', text: `Search "${s.label}"`, onclick: () => C.search(s.label)})));
+  } else if (s.kind === 'note') {
     out.push(C.el('p', {class: 'muted small', text: C.date(s.created)}),
       C.el('div', {class: 'row'}, C.el('button', {class: 'primary', type: 'button', text: 'Read note', onclick: () => C.openNote(s.note)})));
     const linked = nb.filter(x => x.kind !== 'note');
@@ -454,3 +482,17 @@ function select(s) {
 }
 
 export function resetViews() { T.data = null; G.data = null; }
+
+// Show the Graph with one node selected (e.g. a concept from the Ontology tab): selected once the graph is built.
+export function focusNode(id) {
+  if (G.data && G.map.has(id)) { G.want = null; showKind(G.map.get(id).kind); select(G.map.get(id)); return; }
+  G.want = id;
+  G.data = null;                                         // cached graph without this node: load a fresh one
+}
+
+// Show one node kind (chip state included).
+function showKind(k) {
+  G.shown.add(k);
+  document.querySelector(`#graph-kinds [data-kind="${k}"]`)?.setAttribute('aria-pressed', 'true');
+  applyShown();
+}

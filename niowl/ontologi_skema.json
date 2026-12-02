@@ -1,0 +1,33 @@
+{
+  "versi": 1,
+  "catatan": "NiOwl ontology TBox (small, versioned). Raise 'versi' when classes or relations change; concepts keep the version they were made with. Labels are English (NiOwl UI language).",
+  "kelas": [
+    {"id": "concept", "label": "Concept", "definisi": "A general idea, term or notion used in the work."},
+    {"id": "decision", "label": "Decision", "definisi": "A choice that was made, with its reason."},
+    {"id": "problem", "label": "Problem", "definisi": "An error, failure, risk or question that needed work."},
+    {"id": "solution", "label": "Solution", "definisi": "A fix, workaround or approach that resolves a problem."},
+    {"id": "tool", "label": "Tool", "definisi": "Software, a library, a service or a command used to do the work."},
+    {"id": "component", "label": "Component", "definisi": "A part of a system: module, table, file, endpoint, page."},
+    {"id": "role", "label": "Person / Role", "definisi": "A person, team or role involved in the work."},
+    {"id": "project", "label": "Project", "definisi": "A project, product or repository."},
+    {"id": "data", "label": "Data", "definisi": "A dataset, field, metric or data source."}
+  ],
+  "relasi": [
+    {"id": "is_a", "label": "is a", "skos": "broader", "domain": ["*"], "range": ["*"],
+     "definisi": "A is a more specific kind of B."},
+    {"id": "part_of", "label": "part of", "skos": "broader", "domain": ["component", "data", "concept"],
+     "range": ["component", "project", "tool", "data", "concept"], "definisi": "A is a part of B."},
+    {"id": "uses", "label": "uses", "skos": "related", "domain": ["component", "project", "solution", "tool", "role"],
+     "range": ["tool", "component", "data", "concept"], "definisi": "A uses or depends on B."},
+    {"id": "causes", "label": "causes", "skos": "related", "domain": ["problem", "component", "decision", "tool", "data", "concept"],
+     "range": ["problem"], "definisi": "A causes or leads to the problem B."},
+    {"id": "fixes", "label": "fixes", "skos": "related", "domain": ["solution", "decision", "tool"],
+     "range": ["problem"], "definisi": "A fixes or resolves the problem B."},
+    {"id": "conflicts_with", "label": "conflicts with", "skos": "related", "domain": ["*"], "range": ["*"],
+     "simetris": true, "definisi": "A and B contradict or cannot both hold."},
+    {"id": "same_as", "label": "same as", "skos": "exactMatch", "domain": ["*"], "range": ["*"],
+     "simetris": true, "definisi": "A and B are the same thing under different names."},
+    {"id": "related_to", "label": "related to", "skos": "related", "domain": ["*"], "range": ["*"],
+     "simetris": true, "definisi": "A and B are clearly connected, none of the other relations fits."}
+  ]
+}

@@ -20,12 +20,13 @@
       <button type="button" role="tab" id="tab-search" data-view="search" aria-selected="true">Search</button>
       <button type="button" role="tab" id="tab-topics" data-view="topics" aria-selected="false">Topics</button>
       <button type="button" role="tab" id="tab-graph" data-view="graph" aria-selected="false">Graph</button>
+      <button type="button" role="tab" id="tab-onto" data-view="onto" aria-selected="false">Ontology</button>
     </nav>
     <div class="top-right">
       <span class="pill" id="nirina" title="Connection to NIRINA">NIRINA: …</span>
       <button class="quiet" id="sync" type="button" hidden>Sync now</button>
       <button class="quiet" id="new" type="button">＋ New note</button>
-      <button class="quiet icon" id="ai-settings" type="button" aria-label="AI summary settings" title="AI summary settings">⚙</button>
+      <button class="quiet icon" id="ai-settings" type="button" aria-label="Settings" title="Settings">⚙</button>
       <button class="quiet icon" id="theme" type="button" aria-label="Toggle theme" title="Toggle theme">◐</button>
     </div>
   </header>
@@ -94,6 +95,43 @@
     <div class="graph-wrap"><div id="graph-canvas" class="graph-canvas"></div><aside id="graph-panel" class="graph-panel"></aside></div>
   </section>
 
+  <section id="v-onto" class="view" hidden aria-label="Ontology">
+    <div class="view-head">
+      <div><h2>Ontology</h2><p class="muted small" id="onto-info"></p>
+        <p class="muted small">An AI engine proposes concepts and typed relations from your notes, each with evidence. Nothing counts until you approve it; concepts also appear in the Graph.</p></div>
+      <div class="seg" id="onto-status" role="radiogroup" aria-label="Status filter">
+        <button type="button" role="radio" data-status="proposed" aria-checked="true">Proposed</button>
+        <button type="button" role="radio" data-status="approved" aria-checked="false">Approved</button>
+        <button type="button" role="radio" data-status="rejected" aria-checked="false">Rejected</button>
+        <button type="button" role="radio" data-status="" aria-checked="false">All</button>
+      </div>
+      <div class="row"><button type="button" id="onto-add" class="quiet">Add concept</button>
+        <button type="button" id="onto-propose" class="primary">Propose</button></div>
+    </div>
+    <div id="onto-run" class="onto-run" aria-live="polite"></div>
+    <div id="onto-bulk" class="onto-bulk" hidden>
+      <span id="onto-selected" class="muted small"></span>
+      <button type="button" data-act="approve" class="primary">Approve</button>
+      <button type="button" data-act="reject" class="quiet">Reject</button>
+      <button type="button" data-act="reopen" class="quiet">Back to proposed</button>
+      <button type="button" data-act="delete" class="quiet danger">Delete</button>
+      <button type="button" id="onto-clear" class="quiet">Clear selection</button>
+    </div>
+    <div id="onto-body" class="onto-body"></div>
+  </section>
+
+  <dialog id="dlg-onto" aria-labelledby="onto-f-title">
+    <form id="onto-form" method="dialog" novalidate>
+      <h2 id="onto-f-title">Add concept</h2>
+      <label>Name<input id="onto-f-label" required maxlength="80" autocomplete="off"></label>
+      <label>Class<select id="onto-f-class"></select></label>
+      <label>Definition<textarea id="onto-f-def" rows="3" maxlength="600"></textarea></label>
+      <label>Also called <span class="hint">comma separated, up to 8</span><input id="onto-f-syn" maxlength="400" autocomplete="off"></label>
+      <div class="row end wrap"><span id="onto-f-status" class="form-status err grow" role="status" aria-live="polite"></span>
+        <button type="button" class="quiet" id="onto-f-cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-new" aria-labelledby="new-title">
     <form id="new-form" method="dialog">
       <h2 id="new-title">New note</h2>
@@ -112,7 +150,7 @@
   </dialog>
   <dialog id="dlg-ai" aria-labelledby="ai-title" class="wide">
     <form id="ai-form" method="dialog" novalidate>
-      <h2 id="ai-title">AI summary settings</h2>
+      <h2 id="ai-title">Settings</h2>
       <p class="hint">The summary reads the top notes found for your search (secret-looking values replaced, size limited) and asks one engine.
         Nothing is sent until you press "AI summary".</p>
       <fieldset>
@@ -152,11 +190,9 @@
         </div>
       </fieldset>
       <fieldset>
-        <legend>Topics and graph</legend>
-        <div class="grid2">
-          <label>Most topics<input id="v-topics-max" type="number" inputmode="numeric" aria-describedby="err-max_topics"><span class="field-err" id="err-max_topics"></span></label>
-          <label>Notes used (newest)<input id="v-notes-max" type="number" inputmode="numeric" aria-describedby="err-max_notes"><span class="field-err" id="err-max_notes"></span></label>
-        </div>
+        <legend>Topics, graph, ontology and page</legend>
+        <p class="hint">Numbers from params.json. Empty field or ↺ = the default. Saved for this PC only.</p>
+        <div id="params-form" class="params"></div>
       </fieldset>
       <fieldset>
         <legend>Limits</legend>

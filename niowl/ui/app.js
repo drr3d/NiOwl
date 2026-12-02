@@ -2,7 +2,9 @@
 // and is sent as a header; a fragment never reaches the server or a query string. It stays in the address on purpose:
 // the key is fixed per user (ui.json), so a reload or a bookmark of this address keeps working, also after the page
 // server stopped and was started again.
-import {initViews, loadTopics, loadGraph, resetViews, topicColor} from './views.js';
+import {initViews, loadTopics, loadGraph, resetViews, topicColor, focusNode} from './views.js';
+import {initSettings, fillParams, paramValues, paramInput} from './settings.js';
+import {initOnto, loadOnto, stopOnto} from './onto.js';
 const $ = id => document.getElementById(id);
 const KEY = new URLSearchParams(location.hash.slice(1)).get('k') || '';
 const OPEN = '\u0002', CLOSE = '\u0003';
@@ -313,8 +315,8 @@ $('q').addEventListener('input', () => {
     goResults(); search();
   }, 220);
 });
-document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+document.querySelectorAll('.filters .seg button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.filters .seg button').forEach(x => x.setAttribute('aria-checked', String(x === b)));
   S.kind = b.dataset.kind; search();
 }));
 $('project').onchange = e => { S.project = e.target.value; search(); };
@@ -340,13 +342,19 @@ function show(view) {
   main().hidden = view !== 'search';
   $('v-topics').hidden = view !== 'topics';
   $('v-graph').hidden = view !== 'graph';
+  $('v-onto').hidden = view !== 'onto';
+  if (view !== 'onto') stopOnto();
   if (view === 'topics') loadTopics();
   if (view === 'graph') loadGraph();
+  if (view === 'onto') loadOnto();
 }
 document.querySelectorAll('.views [role=tab]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 initViews({el, api, toast, date, search: runSearch, show,
   openNote: id => { show('search'); goResults(); if (!S.hits.length) search().then(() => openItem(id)); else openItem(id); }});
 void topicColor;
+initSettings({el, api});
+initOnto({el, api, toast, date, openNote: id => { show('search'); goResults(); if (!S.hits.length) search().then(() => openItem(id)); else openItem(id); },
+  graphChanged: () => resetViews(), showInGraph: id => { focusNode('o:' + id); show('graph'); }});
 $('sort').onchange = e => { S.sort = e.target.value; search(); };
 $('home').onclick = () => { show('search'); goHome(); };
 $('sync').onclick = async () => {
@@ -490,7 +498,7 @@ async function aiSave() {
 
 // ---- AI settings dialog (general settings + API key profiles). Every result is shown inside the dialog.
 const FIELD_INPUT = {timeout: 'ai-timeout', max_sources: 'ai-sources', max_chars: 'ai-chars', max_tokens: 'ai-tokens',
-  claude_path: 'ai-claude', engine: 'ai-engine', max_topics: 'v-topics-max', max_notes: 'v-notes-max',
+  claude_path: 'ai-claude', engine: 'ai-engine',
   label: 'ai-p-label', provider: 'ai-p-provider', base_url: 'ai-p-base', model: 'ai-p-model', key: 'ai-p-key'};
 const PROVIDER_LABEL = {anthropic: 'Anthropic', openai: 'OpenAI-compatible'};
 function num(id, v, lim) { const i = $(id); i.value = v; i.min = lim[0]; i.max = lim[1]; }
@@ -500,7 +508,7 @@ function clearErrors(scope) {
   scope.querySelectorAll('[aria-invalid]').forEach(n => n.removeAttribute('aria-invalid'));
 }
 function showError(e, status) {
-  const input = e.field && FIELD_INPUT[e.field] ? $(FIELD_INPUT[e.field]) : null;
+  const input = !e.field ? null : FIELD_INPUT[e.field] ? $(FIELD_INPUT[e.field]) : paramInput(e.field);
   const box = e.field ? $('err-' + e.field) : null;
   if (input && box) { box.textContent = e.message; input.setAttribute('aria-invalid', 'true'); input.focus(); }
   setStatus(status, input && box ? 'Not saved: check the highlighted field.' : e.message, 'err');
@@ -642,7 +650,7 @@ async function testProfile(id, btn) {
   const r = await keysAction('/api/ai/profile/test', {id}, x => (x.result.ok ? 'Test passed. ' : 'Test failed: ') + x.result.message);
   if (!r) { btn.disabled = false; btn.textContent = 'Test'; }
 }
-function fillView(v) { num('v-topics-max', v.settings.max_topics, v.limits.max_topics); num('v-notes-max', v.settings.max_notes, v.limits.max_notes); }
+function fillView(v) { fillParams(v); }
 async function openAiSettings() {
   try {
     clearErrors($('dlg-ai')); setStatus($('ai-status'), ''); setStatus($('ai-keys-status'), '');
@@ -675,6 +683,8 @@ $('ai-form').addEventListener('submit', async ev => {
     setStatus(st, 'Saving the API key profile first…', 'busy');
     if (!await saveProfile()) { setStatus(st, 'Not saved: fix the API key profile first.', 'err'); return; }
   } else if (!$('ai-prof-form').hidden) closeProfileForm();
+  let numbers;
+  try { numbers = paramValues(); } catch (e) { showError(e, st); return; }   // a mistyped number saves nothing
   const settings = {engine: $('ai-engine').value, order: currentOrder(), claude_path: $('ai-claude').value.trim(),
     timeout: Number($('ai-timeout').value), max_sources: Number($('ai-sources').value), max_chars: Number($('ai-chars').value),
     max_tokens: Number($('ai-tokens').value), include_summaries: $('ai-incl').checked};
@@ -684,11 +694,11 @@ $('ai-form').addEventListener('submit', async ev => {
     fillAi(await api('/api/ai/settings', {settings}));
   } catch (e) { showError(e, st); $('ai-save').disabled = false; return; }
   try {
-    fillView(await api('/api/view', {settings: {max_topics: Number($('v-topics-max').value), max_notes: Number($('v-notes-max').value)}}));
+    fillView(await api('/api/view', {settings: numbers}));
     resetViews(); setStatus(st, 'Saved ✓', 'ok'); toast('Settings saved.');
   } catch (e) {
     showError(e, st);
-    setStatus(st, 'AI settings saved; topics and graph limits not saved: ' + e.message, 'err');
+    setStatus(st, 'AI settings saved; the other numbers not saved: ' + e.message, 'err');
   } finally { $('ai-save').disabled = false; }
 });
 $('ai-run').onclick = aiRun;
