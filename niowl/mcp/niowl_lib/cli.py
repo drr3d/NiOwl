@@ -39,7 +39,8 @@ import time
 from .config import config_path, load_config
 from .client import ApiError, Client, Unreachable, off_message
 from .store import LocalStore, sync_notes
-from .page import UI_PORT, ui_alive, ui_load_state, ui_url
+from .page import ui_alive, ui_load_state, ui_url
+from .params import param
 from .page_server import ui_serve
 from .tools import run_tool
 from .server import serve
@@ -47,7 +48,7 @@ from .hooks import hook_session_start, hook_stop
 
 # ---------------------------------------------------------------------------------------------- CLI
 def _args(argv):
-    opts = {'client': 'claude-code', 'url': '', 'kb': False, 'wait': 300, 'cmd': '', 'sub': '', 'port': UI_PORT,
+    opts = {'client': 'claude-code', 'url': '', 'kb': False, 'wait': param('pair_wait'), 'cmd': '', 'sub': '', 'port': None,
             'browser': True}
     rest = []
     i = 0

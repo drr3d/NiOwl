@@ -4,9 +4,8 @@ import threading
 import time
 
 from .client import http
-from .ai_config import (AI_ENGINES, AI_JOBS_KEEP, AI_LABELS, AI_LIMITS, AI_MAX_RUNNING, AiError, ai_key_delete,
-    ai_key_save, ai_key_set, ai_load_settings, ai_profile_delete, ai_profile_save, ai_profile_use, ai_profiles_view,
-    ai_save_settings)
+from .ai_config import (AI_ENGINES, AI_LABELS, AiError, ai_key_delete, ai_key_save, ai_key_set, ai_load_settings, ai_profile_delete, ai_profile_save, ai_profile_use, ai_profiles_view, ai_save_settings, ai_limits)
+from .params import param
 from .ai_engines import _ai_kill, ai_available, ai_find_claude, ai_profile_test, ai_summarize, ai_test
 
 _AI_JOBS: dict = {}
@@ -20,10 +19,11 @@ def ai_job_start(c: 'Client', store: 'LocalStore', question: str, engine: str = 
     job = {'id': jid, 'state': 'running', 'stage': 'Starting…', 'started': time.time(), 'result': None, 'error': '',
            'proc': None, 'cancelled': False}
     with _AI_LOCK:
-        if sum(1 for j in _AI_JOBS.values() if j['state'] == 'running') >= AI_MAX_RUNNING:
-            raise AiError(f'{AI_MAX_RUNNING} summaries are already running; wait for one or cancel it.')
+        most = param('ai_max_running')
+        if sum(1 for j in _AI_JOBS.values() if j['state'] == 'running') >= most:
+            raise AiError(f'{most} summaries are already running; wait for one or cancel it.')
         done = sorted((j for j in _AI_JOBS.values() if j['state'] != 'running'), key=lambda j: j['started'])
-        for j in done[:max(0, len(done) - AI_JOBS_KEEP)]:
+        for j in done[:max(0, len(done) - param('ai_jobs_keep'))]:
             _AI_JOBS.pop(j['id'], None)
         _AI_JOBS[jid] = job
 
@@ -68,7 +68,7 @@ def ai_settings_view(c: 'Client', store: 'LocalStore') -> dict:
     avail = ai_available(c, store, s)
     return {'settings': s, 'key_set': ai_key_set(), **ai_profiles_view(), 'engines': [
         {'id': e, 'label': AI_LABELS[e], 'ready': avail[e][0], 'reason': avail[e][1]} for e in AI_ENGINES],
-        'limits': {k: list(v) for k, v in AI_LIMITS.items()}, 'claude_found': ai_find_claude(s) or ''}
+        'limits': ai_limits(), 'claude_found': ai_find_claude(s) or ''}
 
 
 def ui_api_ai(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict, body: dict):

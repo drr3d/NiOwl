@@ -1,11 +1,12 @@
 """Plain-text formatting of hits, items, status and answers for the MCP tools.
 """
 
-from .config import MAX_OUTPUT
+from .params import param
 
 # ---------------------------------------------------------------------------------------------- formatting
 def _clip(text: str) -> str:
-    return text if len(text) <= MAX_OUTPUT else text[:MAX_OUTPUT] + '\n[output cut]'
+    n = param('tool_max_output_chars')
+    return text if len(text) <= n else text[:n] + '\n[output cut]'
 
 
 def fmt_status(r: dict) -> str:
@@ -79,11 +80,18 @@ def fmt_item(r: dict) -> str:
     if r.get('note'):
         head.append(r['note'])
     body = r.get('text') or ''
+    start = r.get('offset') or 0
+    nxt, total = r.get('next_offset'), r.get('total_chars')
+    top = '\n'.join(head) + '\n---\n'
+    room = max(1000, param('tool_max_output_chars') - len(top) - 200)   # cut the body, never the paging line
+    if len(body) > room:
+        body = body[:room]
+        total = total if total is not None else start + len(r.get('text') or '')
+        nxt = start + room
     tail = ''
-    if r.get('next_offset') is not None:
-        tail = (f"\n[{r.get('offset', 0)}-{r['next_offset']} of {r.get('total_chars')} characters; call niowl_get with "
-                f"offset={r['next_offset']} for more]")
-    return _clip('\n'.join(head) + '\n---\n' + body + tail)
+    if nxt is not None:
+        tail = (f"\n[{start}-{nxt} of {total} characters; call niowl_get with offset={nxt} for more]")
+    return _clip(top + body + tail)
 
 
 def fmt_ask(r: dict) -> str:

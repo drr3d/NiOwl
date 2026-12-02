@@ -266,6 +266,8 @@ dialog .profile label.use input{width:18px;height:18px;accent-color:var(--accent
 .pf-label{font-size:13px;font-weight:600}.pfield.changed .pf-label::after{content:" •";color:var(--accent)}
 .pf-input{display:flex;gap:6px;align-items:center}.pf-input input{flex:1 1 auto;min-width:0}
 .tiny{padding:4px 9px;font-size:13px}
+.pfield.wide{grid-column:1/-1}
+.pfield .hint{overflow-wrap:anywhere}
 
 /* ---- Ontology tab */
 .onto-run{display:grid;gap:6px;margin-bottom:12px}.onto-run select{max-width:100%}

@@ -13,14 +13,15 @@ from .config import key
 from .client import ApiError, NotPaired, Unreachable
 from .store import LocalStore
 from .params import param
-from .page import UI_MAX_BODY, UI_PORT, _ui_save_state, ui_key, ui_load_state, ui_page_path, ui_url
+from .page import _ui_save_state, ui_key, ui_load_state, ui_page_path, ui_url
 from .page_api import ui_api
 
-def ui_serve(c: 'Client', port: int = UI_PORT, open_browser: bool = True, idle: float = None,
+def ui_serve(c: 'Client', port: int = None, open_browser: bool = True, idle: float = None,
              store: 'LocalStore' = None) -> int:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     store = store or LocalStore()
     idle = float(param('page_idle')) if idle is None else idle
+    port = param('page_port') if port is None else port
     key = ui_key()
     page = ui_page_path()
     last = [time.monotonic()]
@@ -77,7 +78,7 @@ def ui_serve(c: 'Client', port: int = UI_PORT, open_browser: bool = True, idle: 
                 if not str(self.headers.get('Content-Type') or '').startswith('application/json'):
                     return self._send(415, {'error': 'JSON only.'})
                 n = int(self.headers.get('Content-Length') or 0)
-                if n > UI_MAX_BODY:
+                if n > param('page_max_body_kb') * 1024:
                     return self._send(413, {'error': 'Too large.'})
                 try:
                     body = json.loads(self.rfile.read(n).decode('utf-8') or '{}') if n else {}

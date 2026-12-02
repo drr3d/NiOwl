@@ -33,23 +33,13 @@ import uuid
 from pathlib import Path
 
 from .config import PLUGIN_ROOT
+from .params import param
 
 PROPOSED, APPROVED, REJECTED = 'proposed', 'approved', 'rejected'
 STATUS = (PROPOSED, APPROVED, REJECTED)
 ORIGINS = ('topic', 'keyword', 'entity', 'manual')
 
-# guards (not behaviour: run sizes are onto_* in params.json)
-MAX_LABEL = 80
-MAX_DEFINITION = 600
-MAX_SYNONYMS = 8
-MAX_REASON = 300
-MAX_SNIPPET = 400
-MAX_EVIDENCE = 6
-MAX_IDS = 500
-MIN_TERM = 3
-MAX_POOL = 400
-MAX_OLD_SEARCH = 200
-EVIDENCE_TEXT = 600
+# Every size limit is an onto_* number in params.json (group "ontology"; same defaults as NIRINA's ontologi.py).
 
 SCHEMA_PATH = PLUGIN_ROOT / 'ontologi_skema.json'
 PROMPT_PATH = PLUGIN_ROOT / 'prompt_ontologi.json'
@@ -152,12 +142,12 @@ def _clean(text, limit: int) -> str:
 def _synonyms(xs, label_norm: str) -> list:
     out, seen = [], {label_norm}
     for x in xs if isinstance(xs, (list, tuple)) else []:
-        s = _clean(x, MAX_LABEL)
+        s = _clean(x, param('onto_max_label'))
         n = norm(s)
         if s and n and n not in seen:
             seen.add(n)
             out.append(s)
-        if len(out) >= MAX_SYNONYMS:
+        if len(out) >= param('onto_max_synonyms'):
             break
     return out
 
@@ -243,13 +233,13 @@ def _relation(r) -> dict:
 def _write_evidence(db, obj: str, evidence) -> None:
     n = db.execute('SELECT COUNT(*) FROM onto_evidence WHERE object=?', (obj,)).fetchone()[0]
     for b in evidence or ():
-        if n >= MAX_EVIDENCE:
+        if n >= param('onto_evidence_stored'):
             break
         ref = str(b.get('ref') or '').strip()[:200]
         if not ref:
             continue
         cur = db.execute('INSERT OR IGNORE INTO onto_evidence(object, ref, title, snippet) VALUES (?,?,?,?)',
-                         (obj, ref, _clean(b.get('title'), 200), _clean(b.get('snippet'), MAX_SNIPPET)))
+                         (obj, ref, _clean(b.get('title'), 200), _clean(b.get('snippet'), param('onto_max_snippet'))))
         n += cur.rowcount
 
 
@@ -273,7 +263,7 @@ def used_labels(store) -> set:
 def add_concept(store, *, label, cls, definition='', synonyms=(), status=PROPOSED, score=0.0, origin='manual',
                 prov=None, evidence=()):
     """New concept; None when its name (or a synonym) is already used."""
-    label = _clean(label, MAX_LABEL)
+    label = _clean(label, param('onto_max_label'))
     n = norm(label)
     if not n:
         raise OntoError(400, 'A concept needs a name.')
@@ -291,7 +281,7 @@ def add_concept(store, *, label, cls, definition='', synonyms=(), status=PROPOSE
         try:
             db.execute('INSERT INTO onto_concept(id, label, label_norm, class, definition, synonyms, status, score, '
                        'origin, prov, schema_version, created, updated, approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                       (cid, label, n, cls, _clean(definition, MAX_DEFINITION), json.dumps(syn, ensure_ascii=False),
+                       (cid, label, n, cls, _clean(definition, param('onto_max_definition')), json.dumps(syn, ensure_ascii=False),
                         status, float(score or 0), origin, json.dumps(prov or {}, ensure_ascii=False, default=str),
                         int(schema()['version'] or 1), now, now, now if status == APPROVED else None))
         except sqlite3.IntegrityError:
@@ -327,7 +317,7 @@ def add_relation(store, *, source, target, rtype, status=PROPOSED, score=0.0, re
             status = PROPOSED
         db.execute('INSERT OR IGNORE INTO onto_relation(id, source, target, type, status, score, reason, prov, created, '
                    'updated, approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                   (rid, source, target, rtype, status, float(score or 0), _clean(reason, MAX_REASON),
+                   (rid, source, target, rtype, status, float(score or 0), _clean(reason, param('onto_max_reason')),
                     json.dumps(prov or {}, ensure_ascii=False, default=str), now, now, now if status == APPROVED else None))
         _write_evidence(db, rid, evidence)
         item = _relation(db.execute('SELECT * FROM onto_relation WHERE id=?', (rid,)).fetchone())
@@ -342,7 +332,7 @@ def skip_term(store, term: str, reason: str = '') -> None:
         return
     with _tx(store) as db:
         db.execute('INSERT OR REPLACE INTO onto_skipped(label_norm, term, reason, at) VALUES (?,?,?,?)',
-                   (n, _clean(term, MAX_LABEL), _clean(reason, 120), store.clock()))
+                   (n, _clean(term, param('onto_max_label')), _clean(reason, 120), store.clock()))
 
 
 def forget_skipped(store) -> int:
@@ -384,7 +374,7 @@ def action(store, act: str, ids, edit: dict = None) -> dict:
     """approve / reject / reopen / delete many ids (concepts 'c…', relations 'r…'), or edit one concept."""
     if act not in ('approve', 'reject', 'reopen', 'delete', 'edit'):
         raise OntoError(400, 'Unknown action.')
-    ids = [i for i in ids or () if isinstance(i, str) and re.fullmatch(r'[cr][0-9a-f]{14}', i)][:MAX_IDS]
+    ids = [i for i in ids or () if isinstance(i, str) and re.fullmatch(r'[cr][0-9a-f]{14}', i)][:param('onto_max_bulk')]
     if not ids:
         raise OntoError(400, 'Select at least one item.')
     if act == 'edit':
@@ -454,7 +444,7 @@ def _edit(store, cid: str, edit: dict) -> dict:
         if r is None:
             raise OntoError(404, 'Concept not found.')
         old = _concept(r)
-        label = _clean(edit.get('label', old['label']), MAX_LABEL)
+        label = _clean(edit.get('label', old['label']), param('onto_max_label'))
         n = norm(label)
         if not n:
             raise OntoError(400, 'A concept needs a name.')
@@ -468,7 +458,7 @@ def _edit(store, cid: str, edit: dict) -> dict:
         if n in used:
             raise OntoError(409, f'Another concept already uses the name "{label}".')
         syn = [s for s in _synonyms(edit.get('synonyms', old['synonyms']), n) if norm(s) not in used]
-        definition = _clean(edit.get('definition', old['definition']), MAX_DEFINITION)
+        definition = _clean(edit.get('definition', old['definition']), param('onto_max_definition'))
         db.execute('UPDATE onto_concept SET label=?, label_norm=?, class=?, definition=?, synonyms=?, edited=1, updated=? '
                    'WHERE id=?', (label, n, cls, definition, json.dumps(syn, ensure_ascii=False), now, cid))
         down = []
@@ -519,14 +509,15 @@ def candidates(model: dict, used: set, limit: int) -> list:
     """Candidate terms from the topic model, most talked about first: [{term, origin, score, docs}]."""
     docs = model.get('docs') or {}
     pool: dict = {}
+    min_term, max_pool = param('onto_min_term'), param('onto_candidate_pool')
 
     def add(term, origin, score, keys):
         n = norm(term)
-        if len(n) < MIN_TERM or n in used or n.isdigit():
+        if len(n) < min_term or n in used or n.isdigit():
             return
         x = pool.get(n)
         if x is None:
-            if len(pool) >= MAX_POOL:
+            if len(pool) >= max_pool:
                 return
             pool[n] = {'term': term, 'origin': origin, 'score': float(score), 'docs': list(dict.fromkeys(keys))}
         else:
@@ -563,9 +554,10 @@ def evidence_from_note(note: dict):
     ref = str(note.get('id') or '')
     if not ref:
         return None
-    text = str(note.get('snip') or '') or str(note.get('body') or '')[:EVIDENCE_TEXT]
+    n = param('onto_evidence_chars')
+    text = str(note.get('snip') or '') or str(note.get('body') or '')[:n]
     text = re.sub(r'\s+', ' ', text.replace('\u0002', '').replace('\u0003', '')).strip()
-    return {'ref': ref, 'title': _clean(note.get('title'), 200), 'snippet': text[:EVIDENCE_TEXT]}
+    return {'ref': ref, 'title': _clean(note.get('title'), 200), 'snippet': text[:n]}
 
 
 def read_json(text: str):
@@ -648,7 +640,7 @@ def judge_concept(term: str, ev: list, llm, p: dict):
         return None, 'unreadable answer'
     if not _true(v.get('is_concept')):
         return None, str(v.get('reason') or 'not a concept')[:120]
-    label = _clean(v.get('label') if isinstance(v.get('label'), str) else term, MAX_LABEL) or term
+    label = _clean(v.get('label') if isinstance(v.get('label'), str) else term, param('onto_max_label')) or term
     cls = str(v.get('class') or '').strip().lower()
     if cls not in [c['id'] for c in s['classes']]:
         cls = 'concept'
@@ -679,7 +671,7 @@ def judge_relation(a: dict, b: dict, ev: list, llm, p: dict):
         return None
     back = str(v.get('direction') or '').upper().startswith('B')
     src, dst = (b, a) if back else (a, b)
-    return {'source': src['id'], 'target': dst['id'], 'type': rtype, 'reason': str(v.get('reason') or '')[:MAX_REASON],
+    return {'source': src['id'], 'target': dst['id'], 'type': rtype, 'reason': str(v.get('reason') or '')[:param('onto_max_reason')],
             'confidence': _confidence(v.get('confidence'))}
 
 
@@ -750,7 +742,7 @@ def run(store, model: dict, *, search, llm, engine: str = '', job_id: str = '', 
         old = [{**k, '_docs': {b['ref'] for b in k['evidence']} | docs_for_label(model, k['label'], k['synonyms'])}
                for k in data['concepts'] if k['status'] == APPROVED and k['id'] not in new_ids]
         old.sort(key=lambda k: -float(k['score'] or 0))
-        for k in old[:MAX_OLD_SEARCH]:
+        for k in old[:param('onto_old_concepts_searched')]:
             check()
             try:
                 k['_docs'] |= {b['ref'] for b in (evidence_from_note(n) for n in search(k['label'])) if b}

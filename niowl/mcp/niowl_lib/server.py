@@ -6,9 +6,9 @@ import sys
 import threading
 import time
 
-from .config import INSTRUCTIONS, PROTOCOL_VERSION, SERVER_NAME, SUPPORTED_PROTOCOLS, VERSION
+from .config import PROTOCOL_VERSION, SERVER_NAME, SUPPORTED_PROTOCOLS, VERSION
 from .client import Client
-from .tools import TOOLS, run_tool
+from .tools import INSTRUCTIONS, TOOLS, run_tool
 
 # ---------------------------------------------------------------------------------------------- MCP server
 class Server:

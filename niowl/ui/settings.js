@@ -10,8 +10,12 @@ const fmt = v => (typeof v === 'number' ? String(Math.round(v * 1000) / 1000) : 
 const raw = v => String(v ?? '');                                  // field values: never rounded
 const inputOf = id => document.getElementById('p-' + id);
 
+const isText = d => d.type === 'text';
+const differs = (d, v) => isText(d) ? String(v ?? '') !== String(d.default) : Number(v) !== Number(d.default);
+const generic = d => !d.form;                          // "form": "ai" = shown in the AI part of the dialog
+
 function changedIn(group) {
-  return P.defs.filter(d => d.group === group && Number(P.values[d.id]) !== Number(d.default)).length;
+  return P.defs.filter(d => generic(d) && d.group === group && differs(d, P.values[d.id])).length;
 }
 
 function badge(group) {
@@ -21,26 +25,30 @@ function badge(group) {
 }
 
 function field(d) {
-  const inp = C.el('input', {id: 'p-' + d.id, type: 'number', inputmode: d.type === 'int' ? 'numeric' : 'decimal',
-    step: d.type === 'int' ? '1' : 'any', min: d.min, max: d.max, placeholder: fmt(d.default),
-    'aria-describedby': `p-help-${d.id} err-${d.id}`});
+  const inp = isText(d)
+    ? C.el('input', {id: 'p-' + d.id, type: 'text', maxlength: d.maxlen, placeholder: d.default, spellcheck: 'false',
+      autocomplete: 'off', 'aria-describedby': `p-help-${d.id} err-${d.id}`})
+    : C.el('input', {id: 'p-' + d.id, type: 'number', inputmode: d.type === 'int' ? 'numeric' : 'decimal',
+      step: d.type === 'int' ? '1' : 'any', min: d.min, max: d.max, placeholder: fmt(d.default),
+      'aria-describedby': `p-help-${d.id} err-${d.id}`});
   inp.value = raw(P.values[d.id]);
   inp.addEventListener('input', () => {
     const v = inp.value.trim();
     if (inp.validity.badInput) return;                   // "2e", "1-": not a number yet, never "empty = default"
-    P.values[d.id] = v === '' ? d.default : Number(v);
-    row.classList.toggle('changed', v !== '' && Number(v) !== Number(d.default));
+    P.values[d.id] = v === '' ? d.default : isText(d) ? v : Number(v);
+    row.classList.toggle('changed', v !== '' && differs(d, P.values[d.id]));
     badge(d.group);
   });
   const reset = C.el('button', {type: 'button', class: 'quiet tiny', title: `Back to the default (${fmt(d.default)})`,
     'aria-label': `Reset ${d.label} to its default`, text: '↺', onclick: () => {
       inp.value = raw(d.default); inp.dispatchEvent(new Event('input')); inp.focus();
     }});
-  const row = C.el('label', {class: 'pfield' + (Number(P.values[d.id]) !== Number(d.default) ? ' changed' : '')},
+  const row = C.el('label', {class: 'pfield' + (differs(d, P.values[d.id]) ? ' changed' : '') + (isText(d) ? ' wide' : '')},
     C.el('span', {class: 'pf-label'}, d.label, d.unit ? C.el('span', {class: 'hint', text: ` (${d.unit})`}) : null),
     C.el('span', {class: 'pf-input'}, inp, reset),
     C.el('span', {class: 'hint', id: `p-help-${d.id}`,
-      text: `${d.help || ''} Default ${fmt(d.default)}; ${fmt(d.min)}–${fmt(d.max)}.`.trim()}),
+      text: isText(d) ? `${d.help || ''} Default ${d.default}.`.trim()
+        : `${d.help || ''} Default ${fmt(d.default)}; ${fmt(d.min)}–${fmt(d.max)}.`.trim()}),
     C.el('span', {class: 'field-err', id: 'err-' + d.id}));
   return row;
 }
@@ -48,7 +56,7 @@ function field(d) {
 function render() {
   const box = document.getElementById('params-form');
   box.replaceChildren(...P.groups.map(g => {
-    const defs = P.defs.filter(d => d.group === g.id);
+    const defs = P.defs.filter(d => d.group === g.id && generic(d));
     if (!defs.length) return null;
     const det = C.el('details', {class: 'pgroup', 'data-pgroup': g.id, open: P.open.has(g.id)},
       C.el('summary', {}, C.el('span', {class: 'pg-title', text: g.label}),
@@ -75,6 +83,7 @@ export function paramValues() {
   for (const d of P.defs) {
     const i = inputOf(d.id);
     if (!i) continue;
+    if (isText(d)) { const t = i.value.trim(); out[d.id] = t === '' ? null : t; continue; }
     if (i.validity.badInput) {
       const e = new Error(`${d.label}: type a number (${fmt(d.min)}–${fmt(d.max)}) or leave it empty for the default.`);
       e.field = d.id;

@@ -13,7 +13,7 @@ from pathlib import Path
 from . import onto as O
 from .ai_config import AI_LABELS, AiError, ai_load_settings
 from .ai_engines import _ai_kill, ai_available, ai_find_claude, ai_run_api, ai_run_claude
-from .params import view_load
+from .params import param, view_load
 from .topics import tx_model_for
 
 ONTO_ENGINES = ('claude_cli', 'api_key')
@@ -169,7 +169,9 @@ def ui_api_onto(c, store, method: str, path: str, query: dict, body: dict):
         if path == '/api/onto' and method == 'GET':
             st = query.get('status') if query.get('status') in O.STATUS else None
             return 200, dict(O.listing(store, st), run=run_view(store), last=last(store),
-                             engines=engines(c, store, ai_load_settings()))
+                             engines=engines(c, store, ai_load_settings()),
+                             limits={'label': param('onto_max_label'), 'definition': param('onto_max_definition'),
+                                     'synonyms': param('onto_max_synonyms')})
         if method != 'POST':
             return 404, {'error': 'Not found.'}
         if path == '/api/onto/propose':

@@ -6,76 +6,21 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .config import config_path, project_name
+import json
+
+from .config import PLUGIN_ROOT, config_path, project_name
+from .params import param
 from .client import ApiError, NotPaired, Unreachable, off_message
 from .fmt import _clip, fmt_ask, fmt_hits, fmt_item, fmt_status
-from .store import (LOCAL_PREFIX, LocalStore, MAX_LOCAL_BODY, MAX_LOCAL_SOURCES, artifact_text, artifact_url_clean,
+from .store import (LOCAL_PREFIX, LocalStore, artifact_text, artifact_url_clean,
     fmt_local_hit, fmt_local_item, sync_notes)
 from .page import ui_open
 
 # ---------------------------------------------------------------------------------------------- tools
-TOOLS = [
-    {'name': 'niowl_status', 'title': 'NiOwl status',
-     'description': 'Local NiOwl store (notes on this PC) and the connection to NIRINA: bot, saved answers, access, '
-                    'sync of local notes. When NIRINA runs but this agent is not paired, starts pairing (returns a code '
-                    'the owner approves in Konsol).',
-     'inputSchema': {'type': 'object', 'properties': {}},
-     'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}},
-    {'name': 'niowl_search', 'title': 'Search NiOwl',
-     'description': 'Search notes and artifacts saved on this PC, and (when connected) NIRINA saved answers, the '
-                    'Knowledge Base and bot memory if allowed. Use before a broad grep/web search when the task '
-                    'resembles earlier work. Returns numbered hits with ids.',
-     'inputSchema': {'type': 'object', 'properties': {
-         'query': {'type': 'string', 'description': 'Words, names, error text. Empty = newest notes.'},
-         'source': {'type': 'string', 'enum': ['all', 'saved', 'kb', 'memory', 'local'], 'default': 'all',
-                    'description': 'local = only notes on this PC.'},
-         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'default': 8}}},
-     'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}},
-    {'name': 'niowl_get', 'title': 'Read a NiOwl hit',
-     'description': 'Full text of one hit by id (from niowl_search / niowl_ask), paged by offset.',
-     'inputSchema': {'type': 'object', 'properties': {'id': {'type': 'string'},
-                                                       'offset': {'type': 'integer', 'minimum': 0, 'default': 0}},
-                     'required': ['id']},
-     'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}},
-    {'name': 'niowl_ask', 'title': 'Ask NiOwl',
-     'description': 'Gather the top sources for a question as [1]..[n] excerpts; you write the answer and cite them. '
-                    'mode=assistant lets the NIRINA assistant answer (only if the owner allowed it; costs NIRINA '
-                    'tokens).',
-     'inputSchema': {'type': 'object', 'properties': {
-         'question': {'type': 'string'},
-         'source': {'type': 'string', 'enum': ['all', 'saved', 'kb', 'memory', 'local'], 'default': 'all'},
-         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 12},
-         'mode': {'type': 'string', 'enum': ['sources', 'assistant'], 'default': 'sources'}},
-         'required': ['question']},
-     'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}},
-    {'name': 'niowl_save', 'title': 'Save a note or artifact to NiOwl',
-     'description': 'Save a self-contained note (problem, finding, evidence) or a published artifact to NiOwl: kept on '
-                    'this PC, and copied to NIRINA when connected. Show it to the user first. Never include secrets, '
-                    'tokens or passwords.',
-     'inputSchema': {'type': 'object', 'properties': {
-         'title': {'type': 'string', 'description': 'Short, specific title (artifact: its page title if empty).'},
-         'body': {'type': 'string', 'description': 'Markdown: problem, finding, evidence, how to verify. For an '
-                                                   'artifact: one or two lines on what it is for.'},
-         'artifact_url': {'type': 'string', 'description': 'Link of a published artifact (e.g. claude.ai/artifact/...).'},
-         'file': {'type': 'string', 'description': 'Local source file of that artifact (.html/.md/.txt/.json/.csv); '
-                                                   'its readable text is saved so the artifact is searchable.'},
-         'sources': {'type': 'array', 'items': {'type': 'string'},
-                     'description': 'file:line, commit, URL, NiOwl id or KB doc the note rests on.'},
-         'tags': {'type': 'array', 'items': {'type': 'string'}},
-         'project': {'type': 'string', 'description': 'Defaults to the current project folder name.'}},
-         'required': ['title']},
-     'annotations': {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}},
-    {'name': 'niowl_page', 'title': 'Open the NiOwl page',
-     'description': 'Open the NiOwl page in the browser (search, read, filter, new note, delete, sync). Works without '
-                    'NIRINA: it runs on this PC only. Returns the address.',
-     'inputSchema': {'type': 'object', 'properties': {}},
-     'annotations': {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}},
-    {'name': 'niowl_delete', 'title': 'Delete a NiOwl note',
-     'description': 'Delete a note this agent saved earlier (by id; local ids start with "loc."; the NIRINA copy is '
-                    'deleted too). Answers saved in Konsol cannot be deleted here.',
-     'inputSchema': {'type': 'object', 'properties': {'id': {'type': 'string'}}, 'required': ['id']},
-     'annotations': {'readOnlyHint': False, 'destructiveHint': True, 'idempotentHint': True, 'openWorldHint': False}},
-]
+# MCP instructions + tool definitions: niowl/tools.json (one source; NIRINA's niowl_search / niowl_get read it too).
+_DEF = json.loads((PLUGIN_ROOT / 'tools.json').read_text(encoding='utf-8'))
+INSTRUCTIONS = _DEF['instructions']
+TOOLS = _DEF['tools']
 
 
 def _int(v, default=None):
@@ -91,7 +36,7 @@ def _merge_sources(url: str, sources: list) -> list:
     for s in sources:
         if s not in out:
             out.append(s)
-    return out[:MAX_LOCAL_SOURCES]
+    return out[:param('note_max_sources')]
 
 
 def tool_status(c: 'Client', store: LocalStore):
@@ -231,7 +176,7 @@ def tool_save(c: 'Client', store: LocalStore, args: dict):
             except ValueError as e:
                 return str(e), True
             title = title or page_title
-            room = MAX_LOCAL_BODY - len(body) - 200
+            room = param('note_max_body') - len(body) - 200
             cut = len(text) > room
             text = text[:max(0, room)]
             body = (body + '\n\n' if body else '') + '## Artifact content\n\n' + text + (

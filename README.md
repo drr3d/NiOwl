@@ -194,8 +194,8 @@ to verify it. Never put secrets in a note; secret-looking values are replaced wi
   one question per term with numbered note excerpts as evidence, then about pairs of concepts that share notes. Review
   the proposals (approve, reject, edit, add by hand, in bulk), open the evidence notes, cancel a run, and let skipped
   terms be judged again. A relation counts only when both concepts are approved and the schema allows it.
-- **Settings** (⚙): AI summary engines and API keys, and every tunable number in groups (Topics, Graph, Ontology, Page
-  and connection), each with help, default, range and a reset button. An empty field means the default.
+- **Settings** (⚙): AI summary engines and API keys, and every tunable number in groups (Topics, Graph, Ontology, AI
+  summary, Notes and sync, Agent tools and hooks, Page and connection), each with help, default, range and a reset button. An empty field means the default.
 - **Sync now** when paired with NIRINA.
 
 **Search engine.** SQLite FTS5 (external content, text stored once) with prefix indexes for type-ahead; weighted BM25
@@ -283,7 +283,7 @@ python niowl/mcp/niowl_mcp.py forget            # drop the token (synced notes b
 | `tokens.json` | NIRINA pairing tokens and hook settings (user-only permissions where the OS supports it) |
 | `ui.json` | The per-user key of the local page |
 | `ai.json` / `ai_key.json` | AI summary settings / API keys per profile (`ai_key.json` is user-only) |
-| `view.json` | Your values for the numbers in Settings (only the ones that differ from `params.json`) |
+| `view.json` | Your values for the numbers in Settings (only the ones that differ from `params.json`), including the AI summary limits |
 | `onto_audit.jsonl` / `onto_last.json` | Ontology audit log (hash chain) / summary of the last proposal run |
 
 All of them are in `%LOCALAPPDATA%\NiOwl\` on Windows and `~/.config/niowl/` elsewhere (override with `NIOWL_CONFIG`
@@ -348,6 +348,8 @@ niowl/                            the plugin (one source for every host)
   mcp/niowl_stopwords.txt         stop words for keywords and topics (English + Indonesian)
   params.json                     every tunable number (default, min, max, label, group, help); the Settings form source
   prompt.json                     AI summary prompt text
+  tools.json                      MCP server instructions and tool definitions
+  ai_providers.json               Anthropic API address and the API key quick-fill presets
   prompt_ontologi.json            ontology prompts (concept judge, relation judge)
   ontologi_skema.json             ontology schema: classes and typed relations with domain / range
   skills/                         niowl, niowl-search, niowl-save, niowl-ask, niowl-page (SKILL.md each)

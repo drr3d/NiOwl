@@ -9,7 +9,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .config import PLUGIN_ROOT, REPLACE_TRIES, config_path, key
+from .config import PLUGIN_ROOT, config_path, key
+from .params import defaults, limit, param, user_values, view_load, view_save
 
 # ---------------------------------------------------------------------------------------------- AI summary (page)
 # "AI summary" on the local page: the top local hits for a question (redacted, size-capped) plus the prompt from
@@ -21,17 +22,21 @@ from .config import PLUGIN_ROOT, REPLACE_TRIES, config_path, key
 AI_ENGINES = ('claude_cli', 'nirina', 'api_key')
 AI_LABELS = {'claude_cli': 'Claude Code CLI', 'nirina': 'NIRINA assistant', 'api_key': 'Own API key'}
 AI_PROVIDERS = ('anthropic', 'openai')
-AI_ANTHROPIC_URL = 'https://api.anthropic.com'
-AI_MAX_CHARS_HARD = 200_000      # guard: source text + titles sent to an engine never exceed this
-AI_MAX_RUNNING = 2               # guard: summaries running at the same time in one page server
 AI_SUMMARY_TAG = 'ai-summary'    # notes saved from a summary; left out of sources unless the setting includes them
-AI_MAX_ANSWER = 60_000           # guard: answer text kept
-AI_JOBS_KEEP = 20                # guard: finished jobs remembered by the page server
-AI_DEFAULTS = {'engine': 'auto', 'order': list(AI_ENGINES), 'claude_path': '', 'timeout': 180, 'max_sources': 8,
-               'max_chars': 24000, 'max_tokens': 1500, 'include_summaries': False,
+AI_DEFAULTS = {'engine': 'auto', 'order': list(AI_ENGINES), 'claude_path': '', 'include_summaries': False,
                'api': {'provider': 'anthropic', 'base_url': '', 'model': ''}, 'profiles': [], 'active': ''}
-AI_LIMITS = {'timeout': (10, 900), 'max_sources': (1, 20), 'max_chars': (2000, AI_MAX_CHARS_HARD),
-             'max_tokens': (200, 8000)}
+# The four numbers of an AI summary: params.json (group "ai", form "ai"), stored in view.json like every number.
+AI_NUM = {'timeout': 'ai_timeout', 'max_sources': 'ai_max_sources', 'max_chars': 'ai_max_chars',
+          'max_tokens': 'ai_max_tokens'}
+
+
+def ai_limits() -> dict:
+    return {k: list(limit(p)) for k, p in AI_NUM.items()}
+
+
+def ai_providers() -> dict:
+    """niowl/ai_providers.json: default Anthropic address + quick-fill presets of the API key form."""
+    return json.loads((PLUGIN_ROOT / 'ai_providers.json').read_text(encoding='utf-8'))
 
 
 class AiError(Exception):
@@ -78,12 +83,13 @@ def _ai_write(p: Path, data: dict) -> None:
         fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as f:
             json.dump(data, f, indent=2, ensure_ascii=True)
-        for i in range(REPLACE_TRIES):
+        tries = param('file_replace_tries')
+        for i in range(tries):
             try:
                 os.replace(tmp, p)
                 break
             except PermissionError:
-                if i == REPLACE_TRIES - 1:
+                if i == tries - 1:
                     raise
                 time.sleep(0.05 * (i + 1))
     finally:
@@ -96,7 +102,7 @@ def _ai_write(p: Path, data: dict) -> None:
 
 
 def _ai_int(v, name: str) -> int:
-    lo, hi = AI_LIMITS[name]
+    lo, hi = limit(AI_NUM[name])
     try:
         n = int(v)
     except (TypeError, ValueError):
@@ -113,7 +119,7 @@ def _ai_text_ok(s: str, maks: int) -> bool:
 def ai_validate(raw: dict, base: dict = None) -> dict:
     """Complete, checked settings from a (partial) dict; AiError with a readable message."""
     import copy
-    out = copy.deepcopy(base or AI_DEFAULTS)
+    out = copy.deepcopy(base or dict(AI_DEFAULTS, **_ai_numbers()))
     if not isinstance(raw, dict):
         raise AiError('Settings must be an object.')
     if 'engine' in raw:
@@ -137,7 +143,7 @@ def ai_validate(raw: dict, base: dict = None) -> dict:
             if why:
                 raise AiError(why, 'claude_path')
         out['claude_path'] = cp
-    for k in AI_LIMITS:
+    for k in AI_NUM:
         if k in raw:
             out[k] = _ai_int(raw[k], k)
     if 'include_summaries' in raw:
@@ -185,7 +191,8 @@ def ai_load_settings() -> dict:
         except (OSError, ValueError):
             raw = {}
         raw = raw if isinstance(raw, dict) else {}
-        plain = {k: v for k, v in raw.items() if k not in ('profiles', 'active')}
+        moved = _ai_numbers_migrate(raw)
+        plain = {k: v for k, v in raw.items() if k not in ('profiles', 'active') and k not in AI_NUM}
         try:
             s = ai_validate(plain)
         except AiError:
@@ -196,7 +203,7 @@ def ai_load_settings() -> dict:
             if c and c['id'] not in seen:
                 seen.add(c['id'])
                 profiles.append(c)
-        profiles = profiles[:AI_MAX_PROFILES]
+        profiles = profiles[:limit('ai_max_profiles')[1]]   # the setting limits adding, never drops saved profiles
         active = raw.get('active') if raw.get('active') in seen else (profiles[0]['id'] if profiles else '')
         legacy = _ai_keys_raw().get('key')
         legacy = legacy if isinstance(legacy, str) and legacy else ''
@@ -213,22 +220,54 @@ def ai_load_settings() -> dict:
             active = active or target
         ids = {p['id'] for p in profiles}
         for kid in keys:                    # a key without profile (ai.json lost or reset): keep it usable
-            if kid not in ids and re.fullmatch(r'p[0-9a-f]{8}', kid) and len(profiles) < AI_MAX_PROFILES:
+            if kid not in ids and re.fullmatch(r'p[0-9a-f]{8}', kid) and len(profiles) < limit('ai_max_profiles')[1]:
                 profiles.append({'id': kid, 'label': 'Recovered key', 'provider': 'anthropic', 'base_url': '',
                                  'model': '', 'added': time.time(), 'tested': 0.0, 'test_ok': None, 'test_msg': ''})
                 ids.add(kid)
                 active = active or kid
                 changed = True
-        if changed or legacy:
+        if changed or legacy or moved:
             s['profiles'], s['active'] = profiles, active
-            _ai_write(ai_settings_path(), s)                # ai.json first, then the key file
+            _ai_write(ai_settings_path(), {k: v for k, v in s.items() if k not in AI_NUM})                # ai.json first, then the key file
             if legacy:
                 _ai_keys_write(dict({k: v for k, v in keys.items() if k in ids}, **{target: legacy}))
         s['profiles'], s['active'] = profiles, active
         act = next((p for p in profiles if p['id'] == active), None)
         if act:
             s['api'] = {k: act[k] for k in ('provider', 'base_url', 'model')}
+        s.update(_ai_numbers())
         return s
+
+
+def _ai_numbers() -> dict:
+    v = view_load()
+    return {k: v[p] for k, p in AI_NUM.items()}
+
+
+def _ai_numbers_migrate(raw: dict) -> bool:
+    """0.4 kept the four numbers in ai.json: copy the ones that differ from the default to view.json (unless the user
+    already set them there). True when ai.json still holds numbers: the caller rewrites it without them, so this runs
+    once and a reset in Settings is never undone by an old ai.json value."""
+    if not any(k in raw for k in AI_NUM):
+        return False
+    base, mine = defaults(), user_values()
+    new = {}
+    for k, p in AI_NUM.items():
+        v = raw.get(k)
+        if isinstance(v, bool) or not isinstance(v, (int, float, str)) or p in mine:
+            continue
+        try:
+            v = int(float(v))
+        except (TypeError, ValueError):
+            continue
+        if v != base[p]:
+            new[p] = v
+    for p, v in new.items():
+        try:
+            view_save({p: v})
+        except ValueError:
+            pass                                          # an invalid old value: the default stays
+    return True
 
 
 def ai_save_settings(raw: dict) -> dict:
@@ -240,7 +279,10 @@ def ai_save_settings(raw: dict) -> dict:
             for p in d['profiles']:
                 if p['id'] == d['active']:
                     p.update(d['api'])
-        _ai_write(ai_settings_path(), d)
+        nums = {AI_NUM[k]: d[k] for k in AI_NUM if isinstance(raw, dict) and k in raw}
+        if nums:
+            view_save(nums)                                   # numbers live in view.json with every other number
+        _ai_write(ai_settings_path(), {k: v for k, v in d.items() if k not in AI_NUM})
         return ai_load_settings()
 
 
@@ -263,7 +305,7 @@ def ai_key_save(value: str, pid: str = None) -> None:
             s['profiles'].append({'id': pid, 'label': 'My API key', **s['api'], 'added': time.time(), 'tested': 0.0,
                                   'test_ok': None, 'test_msg': ''})
             s['active'] = pid
-            _ai_write(ai_settings_path(), s)
+            _ai_write(ai_settings_path(), {k: v for k, v in s.items() if k not in AI_NUM})
         elif not any(p['id'] == pid for p in s['profiles']):
             raise AiError('That profile no longer exists.')
         keys = _ai_keys()
@@ -282,13 +324,6 @@ def ai_key_delete(pid: str = None) -> bool:
 
 # ---- API key profiles: several saved keys (label, provider, base URL, model); the Own-key engine uses the active one.
 # Profiles live in ai.json (no keys); keys live per profile in ai_key.json (user-only, never returned to the page).
-AI_MAX_PROFILES = 20             # guard
-AI_PRESETS = [                   # quick-fill only; model names are never preset
-    {'id': 'openrouter', 'label': 'OpenRouter', 'provider': 'openai', 'base_url': 'https://openrouter.ai/api/v1'},
-    {'id': 'anthropic', 'label': 'Anthropic', 'provider': 'anthropic', 'base_url': ''},
-    {'id': 'openai', 'label': 'OpenAI', 'provider': 'openai', 'base_url': 'https://api.openai.com/v1'},
-    {'id': 'local', 'label': 'Local server', 'provider': 'openai', 'base_url': 'http://127.0.0.1:11434/v1'},
-]
 _AI_CFG_LOCK = threading.RLock()
 
 
@@ -371,8 +406,8 @@ def ai_profile_save(raw: dict, key: str = None) -> str:
                 p.update(tested=0.0, test_ok=None, test_msg='')
             p.update(label=label, **api)
         else:
-            if len(profiles) >= AI_MAX_PROFILES:
-                raise AiError(f'At most {AI_MAX_PROFILES} profiles.')
+            if len(profiles) >= param('ai_max_profiles'):
+                raise AiError(f"At most {param('ai_max_profiles')} profiles (Settings → AI summary).")
             if not key:
                 raise AiError('Paste the API key for this profile.', 'key')
             p = {'id': _ai_new_id(profiles), 'label': label, **api, 'added': time.time(), 'tested': 0.0,
@@ -385,7 +420,7 @@ def ai_profile_save(raw: dict, key: str = None) -> str:
             n += 1
         if not s['active']:
             s['active'] = p['id']
-        _ai_write(ai_settings_path(), s)                    # ai.json first: a crash leaves a profile without key,
+        _ai_write(ai_settings_path(), {k: v for k, v in s.items() if k not in AI_NUM})                    # ai.json first: a crash leaves a profile without key,
         if key:                                             # never a key without profile
             keys = _ai_keys()
             keys[p['id']] = key
@@ -405,7 +440,7 @@ def ai_profile_delete(pid: str) -> bool:
         s['profiles'] = left
         if s['active'] == pid:
             s['active'] = left[0]['id'] if left else ''
-        _ai_write(ai_settings_path(), s)
+        _ai_write(ai_settings_path(), {k: v for k, v in s.items() if k not in AI_NUM})
         return True
 
 
@@ -415,14 +450,14 @@ def ai_profile_use(pid: str) -> None:
         if not any(p['id'] == pid for p in s['profiles']):
             raise AiError('That profile no longer exists.')
         s['active'] = pid
-        _ai_write(ai_settings_path(), s)
+        _ai_write(ai_settings_path(), {k: v for k, v in s.items() if k not in AI_NUM})
 
 
 def ai_profiles_view() -> dict:
     s = ai_load_settings()
     keys = _ai_keys()
     return {'profiles': [dict(p, key_set=p['id'] in keys) for p in s['profiles']], 'active': s['active'],
-            'presets': AI_PRESETS, 'max': AI_MAX_PROFILES}
+            'presets': ai_providers()['presets'], 'max': param('ai_max_profiles')}
 
 
 def _ai_exe_problem(path: str) -> str:

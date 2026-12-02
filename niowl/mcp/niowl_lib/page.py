@@ -20,8 +20,7 @@ from .topics import tx_entities
 # A small NiOwl page served by this script on 127.0.0.1, for users without NIRINA (and handy with it): search, read,
 # filter, new note, delete, sync. Standard library only. Guards: loopback bind, exact Host check, a per-user key
 # (sent by the page in a header, never in a query string), JSON-only POST, strict CSP, idle shutdown.
-UI_PORT = 47711                  # preferred port (a free one is used when it is taken)
-UI_MAX_BODY = 256 * 1024
+# Port, largest request, idle stop, NIRINA check reuse: params.json (group "page").
 
 
 def ui_state_path() -> Path:

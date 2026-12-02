@@ -9,7 +9,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .config import MAX_OUTPUT, config_path
+from .config import config_path
+from .params import param
 from .client import ApiError, Unreachable
 
 # ---------------------------------------------------------------------------------------------- local store
@@ -17,12 +18,7 @@ from .client import ApiError, Unreachable
 # When NIRINA is installed and paired, local notes are pushed to it once (idempotent by note id) and search covers both.
 LOCAL_DB_NAME = 'niowl.db'
 LOCAL_PREFIX = 'loc.'
-MAX_LOCAL_TITLE = 200
-MAX_LOCAL_BODY = 100_000        # same as the NIRINA plugin API, so every local note can be pushed unchanged
-MAX_LOCAL_SOURCES = 30
-MAX_LOCAL_TAGS = 12
-MAX_SYNC_BATCH = 20
-MAX_ARTIFACT_BYTES = 4 * 1024 * 1024
+# Note sizes, sync batch, artifact size, index merge: params.json (group "notes"; maximums = NIRINA's API).
 ARTIFACT_EXT = ('.html', '.htm', '.md', '.markdown', '.txt', '.json', '.csv', '.xml')
 _SECRET_PATTERNS = (
     r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----',
@@ -61,8 +57,8 @@ def artifact_text(path: str):
     try:
         if not p.is_file():
             raise ValueError(f'Artifact file not found: {p}')
-        if p.stat().st_size > MAX_ARTIFACT_BYTES:
-            raise ValueError(f'Artifact file is larger than {MAX_ARTIFACT_BYTES // (1024 * 1024)} MB.')
+        if p.stat().st_size > param('artifact_max_kb') * 1024:
+            raise ValueError(f"Artifact file is larger than {param('artifact_max_kb')} KB (Settings → Notes).")
         raw = p.read_text(encoding='utf-8', errors='replace')
     except OSError as e:
         raise ValueError(f'Artifact file cannot be read ({type(e).__name__}).') from None
@@ -160,7 +156,6 @@ def script_prose(code: str) -> list:
         out.append(txt)
     return out
 SCHEMA_VERSION = 2
-OPTIMIZE_EVERY = 200             # index merge after this many writes (keeps the inverted index compact)
 _SCHEMA_READY: dict = {}         # path -> (fts, trigram) once the schema was checked in this process
 
 
@@ -280,20 +275,20 @@ class LocalStore:
     def save(self, *, title: str, body: str, sources=(), tags=(), project: str = '', client: str = '',
              kind: str = 'note', url: str = '') -> dict:
         import uuid
-        title = ' '.join(str(title or '').split())[:MAX_LOCAL_TITLE]
+        title = ' '.join(str(title or '').split())[:param('note_max_title')]
         body = str(body or '').strip()
         if not title or not body:
             raise ValueError('title and body are required.')
-        if len(body) > MAX_LOCAL_BODY:
-            raise ValueError(f'body is longer than {MAX_LOCAL_BODY} characters.')
+        if len(body) > param('note_max_body'):
+            raise ValueError(f"body is longer than {param('note_max_body')} characters.")
         title, r1 = redact_local(title)
         body, r2 = redact_local(body)
         src, tg, r3 = [], [], False
-        for s in list(sources or ())[:MAX_LOCAL_SOURCES]:
+        for s in list(sources or ())[:param('note_max_sources')]:
             s2, ch = redact_local(str(s)[:500])
             src.append(s2)
             r3 = r3 or ch
-        for t in list(tags or ())[:MAX_LOCAL_TAGS]:
+        for t in list(tags or ())[:param('note_max_tags')]:
             tg.append('-'.join(str(t).split())[:40])
         nid = uuid.uuid4().hex
         with self._tx() as db:
@@ -302,7 +297,7 @@ class LocalStore:
                        (nid, title, body, json.dumps(src, ensure_ascii=False), json.dumps(tg, ensure_ascii=False),
                         str(project or '')[:120], str(client or '')[:40], kind, str(url or '')[:500], self.clock()))
             jumlah = db.execute('SELECT MAX(rowid) FROM notes').fetchone()[0] or 0
-        if self.fts and jumlah % OPTIMIZE_EVERY == 0:
+        if self.fts and jumlah % param('index_optimize_every') == 0:
             try:
                 self.optimize()
             except sqlite3.Error:
@@ -408,13 +403,15 @@ class LocalStore:
                 db.execute('DELETE FROM notes WHERE id=?', (n['ref'],))
         return 'queued' if n['remote_id'] else 'deleted'
 
-    def pending(self, limit: int = MAX_SYNC_BATCH) -> list:
+    def pending(self, limit: int = None) -> list:
+        limit = param('sync_batch') if limit is None else limit
         with self._tx() as db:
             rows = db.execute("SELECT * FROM notes WHERE deleted=0 AND sync_state IN ('pending', 'failed') "
                               'ORDER BY created LIMIT ?', (limit,)).fetchall()
         return [self._row(r) for r in rows]
 
-    def deletions(self, limit: int = MAX_SYNC_BATCH) -> list:
+    def deletions(self, limit: int = None) -> list:
+        limit = param('sync_batch') if limit is None else limit
         with self._tx() as db:
             rows = db.execute("SELECT * FROM notes WHERE deleted=1 AND sync_state='delete_pending' LIMIT ?",
                               (limit,)).fetchall()
@@ -528,7 +525,7 @@ def fmt_local_item(note: dict, offset: int = 0, connected: bool = False) -> str:
     if note.get('sources'):
         lines.append('Sources: ' + '; '.join(note['sources']))
     body = str(note.get('body') or '')
-    part = body[offset:offset + MAX_OUTPUT - 2000]
+    part = body[offset:offset + param('tool_max_output_chars') - 2000]
     tail = ''
     if offset + len(part) < len(body):
         tail = (f'\n[{offset}-{offset + len(part)} of {len(body)} characters; call niowl_get with '

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "_about": "AI summary providers: the default Anthropic API address and the quick-fill presets of the API key form (model names are never preset).",
+  "anthropic_url": "https://api.anthropic.com",
+  "presets": [
+    {
+      "id": "openrouter",
+      "label": "OpenRouter",
+      "provider": "openai",
+      "base_url": "https://openrouter.ai/api/v1"
+    },
+    {
+      "id": "anthropic",
+      "label": "Anthropic",
+      "provider": "anthropic",
+      "base_url": ""
+    },
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "provider": "openai",
+      "base_url": "https://api.openai.com/v1"
+    },
+    {
+      "id": "local",
+      "label": "Local server",
+      "provider": "openai",
+      "base_url": "http://127.0.0.1:11434/v1"
+    }
+  ]
+}

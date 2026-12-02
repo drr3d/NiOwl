@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 
-from .config import MAX_SUGGESTED, SUGGEST_MIN_KB
 from .params import param
 from .client import ApiError, Client, Unreachable
 from .store import LocalStore
@@ -56,7 +55,7 @@ def hook_stop(payload: dict, settings: dict, state_path: Path) -> str:
     except (OSError, ValueError):
         size_kb = 0
     min_kb = settings.get('suggest_save_min_kb')
-    if size_kb < (min_kb if isinstance(min_kb, (int, float)) and not isinstance(min_kb, bool) else SUGGEST_MIN_KB):
+    if size_kb < (min_kb if isinstance(min_kb, (int, float)) and not isinstance(min_kb, bool) else param('hook_suggest_min_kb')):
         return ''
     try:
         done = json.loads(state_path.read_text(encoding='utf-8'))
@@ -65,7 +64,7 @@ def hook_stop(payload: dict, settings: dict, state_path: Path) -> str:
         done = []
     if sid in done:
         return ''
-    done = (done + [sid])[-MAX_SUGGESTED:]
+    done = (done + [sid])[-param('hook_suggest_remember'):]
     try:
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps(done), encoding='utf-8')

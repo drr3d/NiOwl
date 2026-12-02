@@ -11,9 +11,7 @@ from .config import key
 from .params import param
 from .client import ApiError, NotPaired, Unreachable, http
 from .store import redact_local
-from .ai_config import (AI_ANTHROPIC_URL, AI_ENGINES, AI_LABELS, AI_LIMITS, AI_MAX_ANSWER, AI_MAX_CHARS_HARD,
-    AI_SUMMARY_TAG, AiError, _AI_CFG_LOCK, _ai_exe_problem, _ai_key, _ai_keys, _ai_write, ai_key_set,
-    ai_load_settings, ai_prompt_path, ai_settings_path)
+from .ai_config import (AI_NUM, AI_ENGINES, AI_LABELS, AI_SUMMARY_TAG, AiError, _AI_CFG_LOCK, _ai_exe_problem, _ai_key, _ai_keys, _ai_write, ai_key_set, ai_load_settings, ai_prompt_path, ai_settings_path, ai_limits, ai_providers)
 
 def ai_profile_test(pid: str, http=None) -> dict:
     """One small request with this profile's key; the result (never the key) is remembered on the profile."""
@@ -22,8 +20,8 @@ def ai_profile_test(pid: str, http=None) -> dict:
     if p is None:
         raise AiError('That profile no longer exists.')
     key = _ai_keys().get(pid, '')
-    small = dict(s, api={k: p[k] for k in ('provider', 'base_url', 'model')}, timeout=min(s['timeout'], 90),
-                 max_tokens=AI_LIMITS['max_tokens'][0])
+    small = dict(s, api={k: p[k] for k in ('provider', 'base_url', 'model')}, timeout=min(s['timeout'], param('ai_test_timeout')),
+                 max_tokens=ai_limits()['max_tokens'][0])
     try:
         if not key:
             raise AiError('No key saved for this profile (Edit → paste the key).')
@@ -36,7 +34,7 @@ def ai_profile_test(pid: str, http=None) -> dict:
         for x in s['profiles']:
             if x['id'] == pid:
                 x.update(tested=time.time(), test_ok=ok, test_msg=msg[:200])
-        _ai_write(ai_settings_path(), s)
+        _ai_write(ai_settings_path(), {k: v for k, v in s.items() if k not in AI_NUM})
     return {'ok': ok, 'message': msg}
 
 
@@ -70,7 +68,7 @@ def ai_sources(store: 'LocalStore', question: str, settings: dict, kind: str = N
     """Top local hits for the question with the page's filters (kind, project), full text redacted; source text
     plus titles stay within max_chars. Notes saved from a summary are left out unless the setting includes them."""
     n = settings['max_sources']
-    budget = min(settings['max_chars'], AI_MAX_CHARS_HARD)
+    budget = min(settings['max_chars'], ai_limits()['max_chars'][1])
     kind = kind if kind in ('note', 'artifact') else None
     project = str(project or '')[:120] or None
     notes = store.search(question, n * 3, kind=kind, project=project)
@@ -256,7 +254,7 @@ def ai_run_api(system: str, user: str, settings: dict, http=None, key: str = Non
     if not api.get('model'):
         raise AiError('Set the model name in Settings → Own API key.')
     if api['provider'] == 'anthropic':
-        base = api.get('base_url') or AI_ANTHROPIC_URL
+        base = api.get('base_url') or ai_providers()['anthropic_url']
         r = http(base + '/v1/messages', {'x-api-key': key, 'anthropic-version': '2023-06-01'},
                  dict({'model': api['model'], 'max_tokens': settings['max_tokens'],
                        'messages': [{'role': 'user', 'content': user}]}, **({'system': system} if system else {})),
@@ -308,7 +306,7 @@ def ai_run_nirina(c: 'Client', question: str, settings: dict) -> dict:
         raise AiError('NIRINA is not reachable.')
     srcs = [{'n': s.get('n'), 'id': s.get('id') or '', 'title': s.get('title') or '', 'kind': s.get('kind') or 'saved',
              'remote': True} for s in r.get('sources') or [] if isinstance(s, dict)]
-    return {'answer': str(r.get('answer') or '')[:AI_MAX_ANSWER], 'sources': srcs,
+    return {'answer': str(r.get('answer') or '')[:param('ai_max_answer_chars')], 'sources': srcs,
             'cited': [n for n in r.get('cited') or [] if isinstance(n, int)], 'model': str(r.get('model') or '')}
 
 
@@ -368,7 +366,7 @@ def ai_summarize(c: 'Client', store: 'LocalStore', question: str, settings: dict
     stage(f'Asking {AI_LABELS[eng]} ({len(sources)} sources)…')
     text = ai_run_claude(system, user, settings, job=job, popen=popen) if eng == 'claude_cli' \
         else ai_run_api(system, user, settings, http=http)
-    text = text[:AI_MAX_ANSWER]
+    text = text[:param('ai_max_answer_chars')]
     return {'engine': eng, 'label': AI_LABELS[eng], 'question': question, 'answer': text,
             'cited': ai_cited(text, len(sources)),
             'sources': [{'n': s['n'], 'id': s['id'], 'title': s['title'], 'kind': s.get('kind') or 'note'} for s in sources]}
@@ -384,7 +382,7 @@ def ai_test(c: 'Client', store: 'LocalStore', engine: str, settings: dict = None
             raise AiError(why)
         return {'ok': True, 'message': 'NIRINA is online and assistant mode is allowed.'}
     prompt = ai_prompt()
-    small = dict(settings, timeout=min(settings['timeout'], 90), max_tokens=AI_LIMITS['max_tokens'][0])
+    small = dict(settings, timeout=min(settings['timeout'], param('ai_test_timeout')), max_tokens=ai_limits()['max_tokens'][0])
     text = ai_run_claude('', prompt['test'], small, popen=popen) if engine == 'claude_cli' \
         else ai_run_api('', prompt['test'], small, http=http)
     return {'ok': True, 'message': f'{AI_LABELS[engine]} answered: {" ".join(text.split())[:80]}'}

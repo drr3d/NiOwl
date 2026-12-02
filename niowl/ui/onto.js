@@ -289,6 +289,10 @@ function openForm(k) {
   O.edit = k;
   $('onto-f-title').textContent = k ? 'Edit concept' : 'Add concept';
   $('onto-f-class').replaceChildren(...O.data.schema.classes.map(c => el('option', {value: c.id, title: c.definition, text: c.label})));
+  const lim = O.data.limits || {};
+  if (lim.label) $('onto-f-label').maxLength = lim.label;
+  if (lim.definition) $('onto-f-def').maxLength = lim.definition;
+  if (lim.synonyms && lim.label) $('onto-f-syn').maxLength = lim.synonyms * (lim.label + 2);
   $('onto-f-label').value = k?.label || '';
   $('onto-f-class').value = k?.class || 'concept';
   $('onto-f-def').value = k?.definition || '';
@@ -303,7 +307,7 @@ async function saveForm() {
   O.saving = true;
   try {
     const body = {label: $('onto-f-label').value.trim(), class: $('onto-f-class').value, definition: $('onto-f-def').value.trim(),
-      synonyms: $('onto-f-syn').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 8)};
+      synonyms: $('onto-f-syn').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, O.data?.limits?.synonyms)};   // server limit from params.json
     if (!body.label) { $('onto-f-label').focus(); return; }
     if (O.edit) {
       await act('edit', [O.edit.id], body, () => $('dlg-onto').close());
