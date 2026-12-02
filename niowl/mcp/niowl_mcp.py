@@ -14,7 +14,7 @@ if _HERE not in sys.path:                 # `python -I` leaves this folder off s
 from niowl_lib import cli as _cli          # noqa: E402
 
 MODULES = ('config', 'client', 'fmt', 'store', 'params', 'topics', 'page', 'ai_config', 'ai_engines', 'ai_jobs',
-           'onto', 'onto_jobs', 'page_api', 'page_server', 'tools', 'server', 'hooks', 'cli')
+           'onto', 'onto_search', 'onto_jobs', 'page_api', 'page_server', 'tools', 'server', 'hooks', 'cli')
 
 
 def module(name: str):

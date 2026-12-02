@@ -13,6 +13,7 @@ them from the user's message). In Claude Code the command is `/niowl:niowl-searc
    `source` = `all`, `limit` = 8. If the user asked for saved answers only or the Knowledge Base only, use `saved` or
    `kb`.
 2. Print the hits as the tool returned them: number, title, date (or document section), why it matched, and id.
-   Do not invent hits or reorder them.
+   Do not invent hits or reorder them. When the answer has a block of approved concepts (NiOwl ontology), show it
+   first, short: name, class, definition, other names, relations and "Also searched".
 3. Offer to open one with `niowl_get` (by id), or to ask a question over the hits with `/niowl-ask`.
 4. Remind the user that hits can be stale when they are old or when the code they mention changed.

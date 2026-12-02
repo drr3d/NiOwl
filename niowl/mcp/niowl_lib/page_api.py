@@ -4,11 +4,11 @@
 from .config import VERSION
 from .client import ApiError, NotPaired, Unreachable
 from .store import LOCAL_PREFIX, sync_notes
-from . import onto
+from . import onto, onto_search
 from .onto_jobs import ui_api_onto
 from .params import param, view_payload, view_save
 from .topics import tx_entities, tx_graph, tx_model_for, tx_related, tx_topics_view
-from .page import _ui_date, _ui_hit, _ui_nirina_state, _ui_remote_hit, _ui_remote_item
+from .page import _ui_concept, _ui_date, _ui_hit, _ui_nirina_state, _ui_remote_hit, _ui_remote_item
 from .ai_jobs import ui_api_ai
 
 def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict, body: dict):
@@ -33,7 +33,7 @@ def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict
         newest = query.get('sort') == 'newest'
         limit = max(1, min(int(query.get('limit') or 50) if str(query.get('limit') or '').isdigit() else 50, 200))
         since, until = _ui_date(query.get('since')), _ui_date(query.get('until'), end=True)
-        remote, note = None, ''
+        remote, note, answer = None, '', {}
         want_remote = bool(q) and query.get('remote') != '0' and kind is None and not project
         if want_remote and c.token() and (since is not None or until is not None):
             want_remote = False             # NIRINA search has no date filter: local notes only, all of them
@@ -43,15 +43,23 @@ def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict
                 try:
                     r = c.call('GET', 'search', params={'q': q, 'source': 'all', 'limit': min(limit, 20)})
                     remote = [_ui_remote_hit(h) for h in r.get('hits') or [] if isinstance(h, dict)]
+                    answer = {'concepts': [_ui_concept(x, 'nirina') for x in r.get('concepts') or [] if isinstance(x, dict)],
+                              'also_searched': [str(x) for x in r.get('also_searched') or [] if isinstance(x, str)]}
                 except (Unreachable, ApiError, NotPaired) as e:
                     note = f'NIRINA results are not available right now ({getattr(e, "message", "") or "not reachable"}).'
             else:
                 note = 'NIRINA is not running: notes on this PC only.'
+        oc = onto_search.context(store, q)            # approved local concepts named in q (switch: onto_in_search)
         notes = store.search(q, limit, kind=kind, project=project, newest=newest, since=since, until=until,
-                             skip_synced=remote is not None)
+                             skip_synced=remote is not None, alternatives=oc['alternatives'], boost=list(oc['evidence']))
         words = re.findall(r'\w+', q, re.UNICODE)[:12]
-        return 200, {'query': q, 'words': words, 'hits': [_ui_hit(n, words) for n in notes],
-                     'remote': remote, 'remote_note': note}
+        answer = onto_search.merge(answer, [_ui_concept(x, 'local') for x in onto_search.concepts_out(oc['concepts'])],
+                                   oc['also'])
+        extra = [' '.join(re.findall(r'\w+', n, re.UNICODE)) for n in oc['also']]     # other names highlighted too,
+        marks = words + [w for w in dict.fromkeys(extra) if w and w not in words]      # each as one phrase
+        return 200, {'query': q, 'words': marks, 'hits': [_ui_hit(n, words, oc['also']) for n in notes],
+                     'remote': remote, 'remote_note': note, 'concepts': answer.get('concepts') or [],
+                     'also_searched': answer.get('also_searched') or []}
     if path in ('/api/topics', '/api/graph') and method == 'GET':
         model, updating = tx_model_for(store, wait=param('topics_wait'))
         if model is None:

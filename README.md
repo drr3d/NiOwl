@@ -213,6 +213,13 @@ the evidence. Rejecting a concept rejects its relations; sending an approved con
 its approved relations. Every change is appended to a hash-chained audit log (`onto_audit.jsonl`). Approved concepts
 appear in the graph as purple boxes (dashed while proposed), linked by relations and to their evidence notes.
 
+**Ontology in search.** The ontology is part of search, not a separate tool. When a query names an approved concept
+(its label or one of its synonyms), `niowl_search` and the page also look for its other names, put its evidence notes
+first, and show the concept (class, definition, other names, approved relations) above the hits, so agents and people
+get the meaning with the results. Proposed concepts never change search. With NIRINA connected, its approved concepts
+come with its results and are shown once together with local ones. Settings, Ontology group: on/off, concepts per
+query, extra names searched, relations shown.
+
 ## AI summary
 
 The page has an **✦ AI summary** button next to the result count. It takes the top notes found for the search,

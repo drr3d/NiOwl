@@ -307,3 +307,17 @@ dialog .profile label.use input{width:18px;height:18px;accent-color:var(--accent
 .edge.relation.active,.edge.evidence.active{opacity:1;stroke-width:2.4}
 .lg-concept .lg-mark{border-radius:3px;width:14px;height:9px;background:#8b5cf6}
 .graph-rel{display:flex;flex-wrap:wrap;gap:2px 4px;align-items:baseline}
+
+/* ---- Search: approved ontology concepts named in the query (purple = ontology, as in the Graph) */
+.concepts{border:1px solid var(--line);border-left:3px solid #8b5cf6;border-radius:var(--radius);background:var(--surface);padding:10px 14px}
+.concepts>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.concepts .c-title{font-weight:600;font-size:13px}
+.c-item{padding:8px 0 4px;border-top:1px solid var(--line);margin-top:8px}
+.c-item .c-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.c-item .c-def{margin:6px 0 2px;font-size:14px;overflow-wrap:anywhere}
+.c-item .muted.small{margin:2px 0;overflow-wrap:anywhere}
+.c-rel{margin:4px 0 0;padding-left:18px;display:grid;gap:2px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.c-also{margin:8px 0 0;overflow-wrap:anywhere}
+.badge.concept{border-color:#8b5cf6;color:#8b5cf6}
+html[data-theme=dark] .concepts{border-left-color:#b39dfa}
+html[data-theme=dark] .badge.concept{border-color:#b39dfa;color:#b39dfa}

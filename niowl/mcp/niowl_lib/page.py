@@ -77,7 +77,8 @@ def ui_alive(st: dict = None, timeout: float = 1.5) -> bool:
         return False
 
 
-def _ui_hit(note: dict, words: list) -> dict:
+def _ui_hit(note: dict, words: list, names=()) -> dict:
+    """One local hit for the page. names = other names of approved concepts that were searched too (ontology)."""
     body = ' '.join(str(note.get('body') or '').split())
     pos = -1
     low = body.lower()
@@ -85,25 +86,56 @@ def _ui_hit(note: dict, words: list) -> dict:
         pos = low.find(w.lower())
         if pos >= 0:
             break
+    for n in names if pos < 0 else ():
+        m = _name_re(n) and _name_re(n).search(low)
+        if m:
+            pos = m.start()
+            break
     start = max(0, pos - 120) if pos >= 0 else 0
     snippet = ('…' if start else '') + body[start:start + 360] + ('…' if start + 360 < len(body) else '')
     return {'id': note['id'], 'title': note.get('title', ''), 'kind': note.get('kind'), 'project': note.get('project'),
             'url': note.get('url'), 'tags': note.get('tags') or [], 'created': note.get('created'),
-            'sync': note.get('sync_state'), 'snippet': snippet, 'why': _ui_why(note, words)}
+            'sync': note.get('sync_state'), 'snippet': snippet, 'why': _ui_why(note, words, names)}
 
 
-def _ui_why(note: dict, words: list) -> list:
-    """Why a local note matched (keyword engine: where the words were found; nothing found = spelling match)."""
+def _ui_why(note: dict, words: list, names=()) -> list:
+    """Why a local note matched (keyword engine: where the words or the concepts' other names were found; evidence of
+    an approved concept; nothing found = spelling match)."""
     if not words:
         return []
     low = {f: ' '.join(str(note.get(f) or '').split()).lower() for f in ('title', 'body', 'project')}
     low['tags'] = ' '.join(note.get('tags') or []).lower()
     hits = [w for w in words if any(w.lower() in v for v in low.values())]
-    if not hits:
-        return ['similar spelling']
+    other = [str(n) for n in names if _name_re(n) and any(_name_re(n).search(v) for v in low.values())]
+    concept = ['evidence of an approved concept'] if note.get('concept_evidence') else []
+    if not hits and not other:
+        return concept or ['similar spelling']
     where = [lbl for f, lbl in (('title', 'title'), ('tags', 'tags'), ('body', 'text'), ('project', 'project'))
-             if any(w.lower() in low[f] for w in hits)]
-    return [f"words: {', '.join(hits[:4])}"] + [f'in {x}' for x in where[:2]]
+             if any(w.lower() in low[f] for w in hits) or any(_name_re(n).search(low[f]) for n in other)]
+    return (([f"words: {', '.join(hits[:4])}"] if hits else []) + ([f"other name: {', '.join(other[:3])}"] if other else [])
+            + [f'in {x}' for x in where[:2]] + concept)
+
+
+def _name_re(name):
+    """How the keyword search matched another name of a concept (store.LocalStore.search): its words (\\w+, as
+    page_api highlights them) in a row as whole index tokens; one word of 2+ characters as a prefix. None = no words."""
+    ws = [w.lower() for w in _re.findall(r'[^\W_]+', str(name or ''), _re.UNICODE)]
+    if not ws:
+        return None
+    tail = '' if len(ws) == 1 and len(ws[0]) >= 2 else r'(?![^\W_])'
+    return _re.compile(r'(?<![^\W_])' + r'[\W_]+'.join(_re.escape(w) for w in ws) + tail)
+
+
+def _ui_concept(c: dict, source: str) -> dict:
+    """A concept of a search answer for the page (NIRINA's are data: only known keys, text, capped)."""
+    txt = lambda v, n: ' '.join(str(v or '').split())[:n]        # noqa: E731
+    lst = lambda v, n, m: [txt(x, m) for x in (v if isinstance(v, list) else [])[:n] if txt(x, m)]   # noqa: E731
+    out = {'name': txt(c.get('name'), 200), 'class': txt(c.get('class'), 80), 'definition': txt(c.get('definition'), 4000),
+           'also_called': lst(c.get('also_called'), 30, 200), 'relations': lst(c.get('relations'), 30, 400),
+           'matched': txt(c.get('matched'), 200), 'source': source}
+    if source == 'local' and _re.fullmatch(r'c[0-9a-f]{14}', str(c.get('id') or '')):
+        out['id'] = c['id']
+    return out
 
 
 def _ui_date(v, end: bool = False):

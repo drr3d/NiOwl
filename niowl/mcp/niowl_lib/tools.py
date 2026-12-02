@@ -11,7 +11,8 @@ import json
 from .config import PLUGIN_ROOT, config_path, project_name
 from .params import param
 from .client import ApiError, NotPaired, Unreachable, off_message
-from .fmt import _clip, fmt_ask, fmt_hits, fmt_item, fmt_status
+from .fmt import _clip, fmt_ask, fmt_concepts, fmt_hits, fmt_item, fmt_status
+from . import onto_search
 from .store import (LOCAL_PREFIX, LocalStore, artifact_text, artifact_url_clean,
     fmt_local_hit, fmt_local_item, sync_notes)
 from .page import ui_open
@@ -79,23 +80,29 @@ def tool_search(c: 'Client', store: LocalStore, args: dict):
             if e.revoked:
                 store.forget_remote(c.url)
             note, connected = e.message, False
-    local = store.search(q, limit, skip_synced=connected) if source in ('all', 'saved', 'local') else []
+    want_local = source in ('all', 'saved', 'local')
+    oc = onto_search.context(store, q) if want_local else onto_search.EMPTY      # approved local concepts in q
+    local = store.search(q, limit, skip_synced=connected, alternatives=oc['alternatives'],
+                         boost=list(oc['evidence'])) if want_local else []
+    # one concept block: NIRINA's concepts, plus local ones NIRINA did not name (printed after the first header)
+    answer = onto_search.merge(remote if remote is not None else {}, onto_search.concepts_out(oc['concepts']),
+                               oc['also'])
     parts, n0 = [], 0
     if remote is not None:
-        parts.append(fmt_hits(remote))
+        parts.append(fmt_hits(answer))
         n0 = max([h.get('n') or 0 for h in remote.get('hits') or []] or [0])
     if local:
         head = (f'Notes kept on this PC only ({len(local)}):' if remote is not None
                 else f'NiOwl (this PC): {len(local)} hits for "{q}".')
-        lines = [head]
+        lines = [head] + (fmt_concepts(answer) if remote is None else [])
         for i, n in enumerate(local, n0 + 1):
             lines += fmt_local_hit(i, n)
         if remote is None:
             lines.append('Read one in full with niowl_get(id). Cite as [n]; compare dates with the current code.')
         parts.append('\n'.join(lines))
     elif remote is None:
-        parts.append(f'NiOwl (this PC): no hits for "{q}". Investigate normally; consider niowl_save for the finding '
-                     'afterwards.')
+        parts.append('\n'.join([f'NiOwl (this PC): no hits for "{q}". Investigate normally; consider niowl_save for '
+                                'the finding afterwards.'] + fmt_concepts(answer)))
     if note:
         parts.append(note)
     return _clip('\n'.join(parts)), False

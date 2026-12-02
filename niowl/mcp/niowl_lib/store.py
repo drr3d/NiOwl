@@ -338,10 +338,20 @@ class LocalStore:
 
     def search(self, query: str, limit: int = 8, skip_synced: bool = False, *, kind: str = None,
                project: str = None, newest: bool = False, offset: int = 0, since: float = None,
-               until: float = None) -> list:
-        """Ranked notes (dicts; `snip` = snippet around the matched words with SNIPPET_OPEN/CLOSE markers)."""
+               until: float = None, alternatives: dict = None, boost=()) -> list:
+        """Ranked notes (dicts; `snip` = snippet around the matched words with SNIPPET_OPEN/CLOSE markers).
+
+        Ontology (onto_search.context), both optional: `alternatives` = {name in the query: [other names]}: that name
+        also matches any of the other names, each a whole phrase (several words never match as loose words; one word
+        of 2+ characters as a prefix, a one-letter name only as that whole word); the other query words stay required;
+        a name not found as whole query words, or inside a longer name already used, is not used (see _terms);
+        `boost` = note ids ('loc.…', evidence of an approved concept named in the query): ranked first (newest order:
+        only added), also when the words do not match, and marked `concept_evidence`."""
         import re
         words = re.findall(r'\w+', str(query or ''), re.UNICODE)[:12]
+        terms, _ = self._terms(words, alternatives)
+        refs = list(dict.fromkeys(str(b)[len(LOCAL_PREFIX):] for b in boost or ()
+                                  if str(b).startswith(LOCAL_PREFIX) and len(str(b)) > len(LOCAL_PREFIX)))
         cond, arg = ' AND n.deleted=0', []
         if skip_synced:
             cond += " AND n.sync_state != 'synced'"
@@ -354,17 +364,26 @@ class LocalStore:
         if until is not None:
             cond, arg = cond + ' AND n.created < ?', arg + [float(until)]
         page = [max(1, int(limit)), max(0, int(offset))]
+        if words and refs:                       # evidence notes join the ranked list: rank the top of it, then cut
+            page = [page[0] + page[1] + len(refs), 0]
         with self._tx() as db:
             if not words:
                 return [self._row(r) for r in db.execute(
                     'SELECT n.* FROM notes n WHERE 1=1' + cond + ' ORDER BY n.created DESC LIMIT ? OFFSET ?',
                     (*arg, *page)).fetchall()]
             if not self.fts:
-                like = ' AND '.join('(n.title LIKE ? OR n.body LIKE ? OR n.tags LIKE ?)' for _ in words)
-                larg = [x for w in words for x in (f'%{w}%',) * 3]
-                return [self._row(r) for r in db.execute(
-                    'SELECT n.* FROM notes n WHERE ' + like + cond + ' ORDER BY n.created DESC LIMIT ? OFFSET ?',
-                    (*larg, *arg, *page)).fetchall()]
+                one = '(n.title LIKE ? OR n.body LIKE ? OR n.tags LIKE ?)'
+                like, larg = [], []
+                for t in terms:
+                    # typed words of a name: every word (as without the ontology); another name: one substring, and
+                    # never shorter than 2 characters (a one-letter name would match almost every note)
+                    alts = [a for a in t if isinstance(a, tuple) or len(a) >= 2 or len(t) == 1]
+                    like.append('(' + ' OR '.join('(' + ' AND '.join([one] * len(a)) + ')' if isinstance(a, tuple)
+                                                  else one for a in alts) + ')')
+                    larg += [x for a in alts for w in (a if isinstance(a, tuple) else (a,)) for x in (f'%{w}%',) * 3]
+                rows = db.execute('SELECT n.* FROM notes n WHERE (' + ' AND '.join(like) + ')' + cond
+                                  + ' ORDER BY n.created DESC LIMIT ? OFFSET ?', (*larg, *arg, *page)).fetchall()
+                return self._with_evidence(db, rows, refs, cond, arg, newest, limit, offset)
             order = 'n.created DESC' if newest else 'rank_, n.created DESC'
 
             def run(table: str, match: str, weights: str):
@@ -373,10 +392,25 @@ class LocalStore:
                        + f' ORDER BY {order} LIMIT ? OFFSET ?')
                 return db.execute(sql, (self.SNIPPET_OPEN, self.SNIPPET_CLOSE, match, *arg, *page)).fetchall()
             q = lambda w: '"' + w.replace('"', '') + '"'      # noqa: E731
+
+            def alt(a) -> str:
+                """One alternative: the typed words of a name (tuple) = every word (prefix), as without the ontology;
+                another name = one phrase, or a single word: a prefix from 2 characters, a one-letter word exactly
+                (as NIRINA's ekspresi_frasa: "C" of "C++" must not match every word starting with c)."""
+                if isinstance(a, tuple):
+                    return '(' + ' AND '.join(q(w) + '*' for w in a) + ')' if len(a) > 1 else q(a[0]) + '*'
+                return q(a) + '*' if ' ' not in a and len(a) >= 2 else q(a)
+            group = lambda t: alt(t[0]) if len(t) == 1 else '(' + ' OR '.join(alt(a) for a in t) + ')'   # noqa: E731
             weights = '10.0, 1.0, 5.0, 2.0'
-            rows = run('notes_idx', ' '.join(q(w) + '*' for w in words), weights)       # every word (prefix)
+            if all(len(t) == 1 and isinstance(t[0], str) for t in terms):   # no ontology names
+                every = ' '.join(q(w) + '*' for w in words)                  # as it always was
+            else:
+                every = ' AND '.join(group(t) for t in terms)
+            rows = run('notes_idx', every, weights)                                         # every word (prefix)
             if not rows and len(words) > 1:
-                rows = run('notes_idx', ' OR '.join(q(w) + '*' for w in words), weights)  # any word
+                rows = run('notes_idx', ' OR '.join(dict.fromkeys(
+                    [q(w) + '*' for w in words] + [alt(a) for t in terms for a in t[1:] if isinstance(a, str)])),
+                    weights)                                                               # any word
             if not rows and self.trigram:
                 tri = [w for w in words if len(w) >= 3]
                 if tri:                              # typo / substring fallback (trigram index)
@@ -384,7 +418,64 @@ class LocalStore:
                     if not rows:
                         grams = sorted({w[i:i + 3] for w in tri for i in range(len(w) - 2)})[:40]
                         rows = run('notes_tri', ' OR '.join(q(g) for g in grams), weights)
-        return [self._row(r) for r in rows]
+            return self._with_evidence(db, rows, refs, cond, arg, newest, limit, offset)
+
+    @staticmethod
+    def _terms(words: list, alternatives: dict):
+        """(terms, used) of the keyword query. Each term is a list of alternatives: a query word; or a name: its typed
+        words as a tuple, then its other names (each a word or a phrase). A name of `alternatives` whose words are whole
+        query words in a row (a query word "kube_cluster" counts as kube + cluster, as the index splits it) becomes one
+        term: the typed words OR any other name; the other query words stay required (AND). Longest name first; a name
+        inside a longer name already used, or not found as whole query words, is not used (it would widen the
+        query). used = the names used, in that order (onto_search.context shows only those as searched)."""
+        import re
+        terms, used = [[w] for w in words], []
+        if not words:
+            return terms, used
+        for name in sorted(alternatives or {}, key=lambda n: (-len(str(n)), str(n))):
+            nw = [w.casefold() for w in re.findall(r'[^\W_]+', str(name), re.UNICODE)][:12]
+            others = [' '.join(re.findall(r'\w+', str(o), re.UNICODE)[:12]) for o in alternatives[name] or ()]
+            others = [o for o in dict.fromkeys(others) if o]
+            if not nw or not others:
+                continue
+            sub = []                             # (token, term index, starts the term, ends the term)
+            for i, t in enumerate(terms):
+                parts = [p for p in t[0].casefold().split('_') if p] if len(t) == 1 and isinstance(t[0], str) else []
+                if not parts:
+                    sub.append((None, i, True, True))
+                for j, p in enumerate(parts):
+                    sub.append((p, i, j == 0, j == len(parts) - 1))
+            n = len(nw)
+            at = next((k for k in range(len(sub) - n + 1) if [x[0] for x in sub[k:k + n]] == nw
+                       and sub[k][2] and sub[k + n - 1][3]), -1)
+            if at < 0:
+                continue
+            i0, i1 = sub[at][1], sub[at + n - 1][1]
+            terms[i0:i1 + 1] = [[tuple(t[0] for t in terms[i0:i1 + 1])] + others]
+            used.append(name)
+        return terms, used
+
+    def _with_evidence(self, db, rows, refs, cond, arg, newest, limit, offset) -> list:
+        """Ranked rows + the evidence notes (refs) that passed the same filters: evidence first (those that matched the
+        words in their rank, then the rest newest first), then the other rows; newest order: by date only."""
+        if not refs:
+            return [self._row(r) for r in rows]
+        got = {r['id'] for r in rows}
+        miss = [x for x in refs if x not in got]
+        extra = db.execute('SELECT n.*, NULL AS snip FROM notes n WHERE n.id IN (' + ','.join('?' * len(miss)) + ')'
+                           + cond + ' ORDER BY n.created DESC', (*miss, *arg)).fetchall() if miss else []
+        ev = set(refs)
+        if newest:
+            merged = sorted(list(rows) + list(extra), key=lambda r: -(r['created'] or 0))
+        else:
+            merged = [r for r in rows if r['id'] in ev] + list(extra) + [r for r in rows if r['id'] not in ev]
+        out = []
+        for r in merged[max(0, int(offset)):max(0, int(offset)) + max(1, int(limit))]:
+            d = self._row(r)
+            if r['id'] in ev:
+                d['concept_evidence'] = True
+            out.append(d)
+        return out
 
     def projects(self) -> list:
         with self._tx() as db:
@@ -500,7 +591,8 @@ def fmt_local_hit(n: int, note: dict) -> list:
     when = time.strftime('%Y-%m-%d', time.localtime(note.get('created') or 0))
     head = (f"[{n}] ({kind}) {note.get('title', '')} · saved {when}"
             + (f" · {note['project']}" if note.get('project') else '')
-            + (f" · {note['url']}" if note.get('url') else '') + f" · id {note['id']}")
+            + (f" · {note['url']}" if note.get('url') else '') + f" · id {note['id']}"
+            + (' · matched: evidence of an approved concept' if note.get('concept_evidence') else ''))
     snip = note.get('snip')
     if snip:
         snippet = ' '.join(str(snip).replace(LocalStore.SNIPPET_OPEN, '«').replace(LocalStore.SNIPPET_CLOSE, '»').split())

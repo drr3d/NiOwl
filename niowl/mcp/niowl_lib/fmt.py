@@ -22,6 +22,23 @@ def fmt_status(r: dict) -> str:
             f"{'; Knowledge Base off in NIRINA' if kb.get('allowed') and not kb.get('available') else ''}.")
 
 
+def fmt_concepts(r: dict) -> list:
+    """Lines for the approved ontology concepts of a search answer ('concepts', 'also_searched'); [] when none. Same
+    text as NIRINA's cari_agen.fmt_concepts (agents of both read the same block)."""
+    cs = r.get('concepts') or []
+    if not cs:
+        return []
+    lines = ['Concepts approved by the owner (NiOwl ontology); use their definitions and relations:']
+    for c in cs:
+        lines.append(f"- {c.get('name', '')} ({c.get('class') or 'concept'}): {' '.join(str(c.get('definition') or '').split())}"
+                     + (f" Also called: {', '.join(c['also_called'])}." if c.get('also_called') else ''))
+        if c.get('relations'):
+            lines.append('    ' + '; '.join(c['relations']))
+    if r.get('also_searched'):
+        lines.append(f"Also searched: {', '.join(r['also_searched'])}.")
+    return lines
+
+
 def fmt_hits(r: dict) -> str:
     hits = r.get('hits') or []
     mode = r.get('mode') or {}
@@ -31,6 +48,7 @@ def fmt_hits(r: dict) -> str:
                  'the finding afterwards.']
     else:
         lines = [f'NiOwl: {len(hits)} of {r.get("total", len(hits))} hits for "{r.get("query", "")}" ({how}).']
+    lines += fmt_concepts(r)
     for h in hits:
         if h.get('kind') == 'memory':
             head = (f"[{h['n']}] (Bot memory, data) {h.get('label', '')}: {h.get('title', '')}"

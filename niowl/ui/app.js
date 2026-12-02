@@ -10,7 +10,8 @@ const KEY = new URLSearchParams(location.hash.slice(1)).get('k') || '';
 const OPEN = '\u0002', CLOSE = '\u0003';
 const PAGE = 30;
 const S = {kind: '', project: '', sort: '', q: '', hits: [], words: [], current: '', more: false, status: null, seq: 0,
-  since: '', until: '', remote: [], remoteNote: '', view: 'search', focus: -1, rev: ''};
+  since: '', until: '', remote: [], remoteNote: '', view: 'search', focus: -1, rev: '', concepts: [], also: [],
+  conceptsOpen: true};
 
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
@@ -162,6 +163,7 @@ async function search(append = false) {
     if (seq !== S.seq) return;
     S.hits = r.hits; S.words = r.words; S.more = r.hits.length >= Number(params.get('limit'));
     S.remote = r.remote || []; S.remoteNote = r.remote_note || ''; S.focus = -1;
+    S.concepts = r.concepts || []; S.also = r.also_searched || [];
     const total = r.hits.length + S.remote.length;
     $('count').textContent = `${total}${S.more ? '+' : ''} result${total === 1 ? '' : 's'} · ${Math.round(performance.now() - t0)} ms`;
     drawResults();
@@ -169,20 +171,49 @@ async function search(append = false) {
   } catch (e) { fail(e); }
 }
 const REMOTE_KIND = {saved: 'saved in NIRINA', kb: 'Knowledge Base', memory: 'bot memory'};
+const CONCEPT_WHY = /^(evidence of an approved concept|other name: )/;
 function why(list) {
-  return (list || []).length ? el('div', {class: 'why'}, ...list.map(w => el('span', {class: 'badge', text: w}))) : null;
+  return (list || []).length ? el('div', {class: 'why'}, ...list.map(w => el('span',
+    {class: 'badge' + (CONCEPT_WHY.test(w) ? ' concept' : ''), text: w}))) : null;
+}
+// "A -uses-> B" (the text agents read) drawn like the Ontology tab: A —uses→ B
+function relationItem(r) {
+  const m = /^(.+?) -(.+?)-> (.+)$/.exec(String(r));
+  return m ? el('li', {}, el('span', {text: m[1]}), el('span', {class: 'onto-arrow', text: ` —${m[2]}→ `}), el('span', {text: m[3]}))
+    : el('li', {text: String(r)});
+}
+// Approved ontology concepts named in the query (from NIRINA and / or this PC): what they are, their other names
+// (searched too) and approved relations, above the hits. Collapsible; the choice is kept while the page is open.
+function conceptPanel() {
+  if (!S.concepts.length) return null;
+  const n = S.concepts.length;
+  const det = el('details', {class: 'concepts', open: S.conceptsOpen},
+    el('summary', {}, el('span', {class: 'c-title', text: n === 1 ? 'Concept in this search' : `${n} concepts in this search`}),
+      el('span', {class: 'muted small', text: 'approved in the ontology'})),
+    ...S.concepts.map(c => el('article', {class: 'c-item'},
+      el('div', {class: 'c-head'}, el('strong', {text: c.name}), el('span', {class: 'tag', text: c.class || 'concept'}),
+        c.source === 'nirina' ? el('span', {class: 'tag ok', text: 'NIRINA'}) : el('span', {class: 'tag plain', text: 'this PC'}),
+        c.id ? el('button', {class: 'link small', type: 'button', text: 'Show in graph',
+          onclick: () => { focusNode('o:' + c.id); show('graph'); }}) : null),
+      c.definition ? el('p', {class: 'c-def', text: c.definition}) : el('p', {class: 'muted small', text: 'No definition yet.'}),
+      (c.also_called || []).length ? el('p', {class: 'muted small', text: 'Also called: ' + c.also_called.join(', ')}) : null,
+      (c.relations || []).length ? el('ul', {class: 'c-rel', 'aria-label': `Relations of ${c.name}`},
+        ...c.relations.map(relationItem)) : null)),
+    S.also.length ? el('p', {class: 'muted small c-also', text: 'Also searched: ' + S.also.join(', ')}) : null);
+  det.addEventListener('toggle', () => { S.conceptsOpen = det.open; });
+  return det;
 }
 function drawResults() {
   const box = $('results');
   if (!S.hits.length && !S.remote.length) {
-    box.replaceChildren(el('div', {class: 'empty'}, el('img', {class: 'glyph', src: 'niowl_logo.png', alt: ''}),
+    box.replaceChildren(conceptPanel() || '', el('div', {class: 'empty'}, el('img', {class: 'glyph', src: 'niowl_logo.png', alt: ''}),
       el('h2', {text: S.q ? `No notes match "${S.q}"` : 'No notes yet'}),
       el('p', {text: S.q ? 'Try other words, fewer words, or another filter.' :
         'Save findings from Claude with "save this to NiOwl", or add one with New note.'})));
     return;
   }
   const paired = S.status && S.status.nirina.paired;
-  box.replaceChildren(...S.hits.map(h => el('button', {class: 'hit', type: 'button', 'aria-current': String(h.id === S.current),
+  box.replaceChildren(conceptPanel() || '', ...S.hits.map(h => el('button', {class: 'hit', type: 'button', 'aria-current': String(h.id === S.current),
       onclick: () => openItem(h.id)},
     el('h3', {}, marked(h.title, S.words)),
     el('div', {class: 'meta'}, kindTag(h.kind),
@@ -191,14 +222,14 @@ function drawResults() {
       (h.sync === 'pending' || h.sync === 'failed') && paired ? el('span', {class: 'tag wait', text: 'waiting to sync'}) : null),
     el('p', {class: 'snip'}, marked(h.snippet, S.words)), why(h.why))),
     S.more ? el('button', {class: 'quiet more', type: 'button', text: 'More results', onclick: () => search(true)}) : '',
-    S.remote.length ? el('h4', {class: 'section', text: 'From NIRINA'}) : null,
+    S.remote.length ? el('h4', {class: 'section', text: 'From NIRINA'}) : '',
     ...S.remote.map(h => el('button', {class: 'hit remote', type: 'button', 'aria-current': String(h.id === S.current),
         onclick: () => openItem(h.id)},
       el('h3', {}, marked(h.title, S.words)),
       el('div', {class: 'meta'}, el('span', {class: 'tag ok', text: REMOTE_KIND[h.kind] || 'NIRINA'}),
         h.date ? el('span', {text: h.date}) : null, h.origin === 'plugin' ? el('span', {class: 'tag plain', text: 'from a coding agent'}) : null),
       el('p', {class: 'snip'}, marked(h.snippet, S.words)), why(h.why))),
-    S.remoteNote ? el('p', {class: 'muted small remote-note', text: S.remoteNote}) : null);
+    S.remoteNote ? el('p', {class: 'muted small remote-note', text: S.remoteNote}) : '');   // never null: it would show as text
   focusHit(S.focus, false);
 }
 function hitButtons() { return [...$('results').querySelectorAll('button.hit')]; }
