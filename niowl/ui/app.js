@@ -138,7 +138,7 @@ async function loadRecent() {
 function fail(e) {
   if (/key/i.test(e.message)) {
     goResults();
-    $('results').replaceChildren(el('div', {class: 'empty'}, el('div', {class: 'glyph', text: '🦉'}),
+    $('results').replaceChildren(el('div', {class: 'empty'}, el('img', {class: 'glyph', src: 'niowl_logo.png', alt: ''}),
       el('h2', {text: 'This address has no NiOwl key'}),
       el('p', {text: 'Your notes are safe on this PC. Open the full link (it ends with #k=...): ask Claude to open the NiOwl page, '
         + 'or run the NiOwl "ui" command. Bookmark that link to come back any time.'})));
@@ -173,7 +173,7 @@ function why(list) {
 function drawResults() {
   const box = $('results');
   if (!S.hits.length && !S.remote.length) {
-    box.replaceChildren(el('div', {class: 'empty'}, el('div', {class: 'glyph', text: '🦉'}),
+    box.replaceChildren(el('div', {class: 'empty'}, el('img', {class: 'glyph', src: 'niowl_logo.png', alt: ''}),
       el('h2', {text: S.q ? `No notes match "${S.q}"` : 'No notes yet'}),
       el('p', {text: S.q ? 'Try other words, fewer words, or another filter.' :
         'Save findings from Claude with "save this to NiOwl", or add one with New note.'})));

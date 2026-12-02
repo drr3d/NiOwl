@@ -1,4 +1,13 @@
-# NiOwl
+<p align="center">
+  <img src="assets/niowl.png" alt="NiOwl mascot: an owl with a monocle and the NIRINA N" width="280">
+</p>
+
+<h1 align="center">NiOwl</h1>
+
+<p align="center"><b>A searchable memory for coding agents.</b><br>
+Save what they find. Search it before investigating again. Cite it as <code>[n]</code>.</p>
+
+---
 
 **A searchable memory for coding agents.** NiOwl lets Claude Code and the Antigravity CLI (agy) save what they find
 (findings, decisions, fixes, published artifacts) as notes on your machine, search those notes before investigating
@@ -319,7 +328,8 @@ niowl/                            the plugin (one source for every host)
   mcp/niowl_stopwords.txt         stop words for keywords and topics (English + Indonesian)
   prompt.json                     AI summary prompt text
   skills/                         niowl, niowl-search, niowl-save, niowl-ask, niowl-page (SKILL.md each)
-  ui/                             the local page (index.html, app.js, views.js, niowl.css; no build step)
+  ui/                             the local page (index.html, app.js, views.js, niowl.css, logo PNGs; no build step)
+assets/niowl.png                  the NiOwl mascot, full resolution
 install.ps1 / install.sh          thin wrappers that find Python and run installer/niowl_install.py
 installer/niowl_install.py        install / uninstall / update / status / pair
 ```
@@ -332,7 +342,7 @@ answer by walking concept → evidence → cited answer instead of keyword match
 
 | Stage | Content |
 |---|---|
-| O0 Plugin parity | Done (0.4): topics, word of mouth, clustering, graph, related notes, AI summary |
+| O0 Plugin parity | Done (0.4; 0.4.1 adds the mascot): topics, word of mouth, clustering, graph, related notes, AI summary |
 | O1 Ontology data model | Concepts, typed relations, evidence links, status (draft → approved / rejected), provenance, versioned schema |
 | O2 Extraction | Candidate concepts from topics, keywords and technical names; one question per prompt (CQ-by-CQ style), low temperature |
 | O3 Human curation | Approval queue, bulk approve / reject / edit, proposed edges shown dashed in the graph until approved |

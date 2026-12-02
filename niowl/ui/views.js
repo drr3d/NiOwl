@@ -115,7 +115,7 @@ function drawTopics() {
   }
   if (!d.count) {
     box.className = 'topics-body one';
-    box.replaceChildren(C.el('div', {class: 'empty'}, C.el('div', {class: 'glyph', text: '🦉'}), C.el('h2', {text: 'No topics yet'}),
+    box.replaceChildren(C.el('div', {class: 'empty'}, C.el('img', {class: 'glyph', src: 'niowl_logo.png', alt: ''}), C.el('h2', {text: 'No topics yet'}),
       C.el('p', {text: 'Topics form automatically from the notes saved on this PC.'})));
     return;
   }

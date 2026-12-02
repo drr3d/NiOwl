@@ -2643,7 +2643,8 @@ def ui_serve(c: 'Client', port: int = UI_PORT, open_browser: bool = True, idle: 
            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     static = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'),
               '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/views.js': ('views.js', 'text/javascript; charset=utf-8'),
-              '/niowl.css': ('niowl.css', 'text/css; charset=utf-8')}
+              '/niowl.css': ('niowl.css', 'text/css; charset=utf-8'),
+              '/niowl_logo.png': ('niowl_logo.png', 'image/png'), '/niowl_ikon.png': ('niowl_ikon.png', 'image/png')}
 
     class H(BaseHTTPRequestHandler):
         server_version = 'NiOwl'

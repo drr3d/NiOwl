@@ -26,7 +26,7 @@ a{color:var(--accent)}
   padding:10px max(16px,3vw);background:var(--surface);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;border:0;background:none;padding:4px 6px;font-weight:400}
 .brand:hover:not(:disabled){background:var(--accent-bg)}
-.logo{font-size:24px;line-height:1}
+.logo{width:26px;height:auto;display:block}
 .brand-text{display:flex;flex-direction:column;text-align:left;line-height:1.2}
 .brand-text strong{font-size:15px;letter-spacing:.2px}.brand-text small{color:var(--muted);font-size:11px}
 .top-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -41,7 +41,7 @@ a{color:var(--accent)}
 .search.home .hero{display:block;margin-bottom:26px}
 .search.home .hero-foot{display:block;margin-top:18px}
 .search.home .results-wrap{display:none}
-.hero-logo{font-size:56px;line-height:1;margin-bottom:10px}
+.hero-logo{width:88px;height:auto;display:block;margin:0 auto 10px}
 .hero h1{font-size:30px;letter-spacing:-.6px;margin:0 0 8px;text-wrap:balance}
 .hero p{max-width:560px;margin:0 auto;font-size:14px}
 .search-box{position:relative;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);
@@ -74,7 +74,7 @@ select{border:1px solid var(--line);border-radius:8px;padding:6px 10px;backgroun
 mark{background:var(--hl);color:var(--hl-ink);border-radius:3px;padding:0 2px}
 .more{align-self:center;margin-top:4px}
 .empty{padding:40px 25px;text-align:center;background:var(--surface);border:1px dashed var(--line);border-radius:14px}
-.empty .glyph{font-size:34px;margin-bottom:8px}.empty h2{font-size:17px;margin:0 0 6px}.empty p{color:var(--muted);max-width:440px;margin:0 auto}
+.empty .glyph{width:54px;height:auto;display:block;margin:0 auto 8px}.empty h2{font-size:17px;margin:0 0 6px}.empty p{color:var(--muted);max-width:440px;margin:0 auto}
 
 /* reader */
 .reader{position:sticky;top:132px;max-height:calc(100vh - 150px);overflow:auto;padding:20px 22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);min-width:0;box-shadow:var(--shadow)}
