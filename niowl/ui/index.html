@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A6%89%3C/text%3E%3C/svg%3E">
+  <title>NiOwl</title>
+  <link rel="stylesheet" href="./niowl.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <button type="button" id="home" class="brand" title="Back to the search home">
+      <span class="logo" aria-hidden="true">🦉</span>
+      <span class="brand-text"><strong>NiOwl</strong><small>Notes and artifacts on this PC</small></span>
+    </button>
+    <nav class="views" role="tablist" aria-label="Views">
+      <button type="button" role="tab" id="tab-search" data-view="search" aria-selected="true">Search</button>
+      <button type="button" role="tab" id="tab-topics" data-view="topics" aria-selected="false">Topics</button>
+      <button type="button" role="tab" id="tab-graph" data-view="graph" aria-selected="false">Graph</button>
+    </nav>
+    <div class="top-right">
+      <span class="pill" id="nirina" title="Connection to NIRINA">NIRINA: …</span>
+      <button class="quiet" id="sync" type="button" hidden>Sync now</button>
+      <button class="quiet" id="new" type="button">＋ New note</button>
+      <button class="quiet icon" id="ai-settings" type="button" aria-label="AI summary settings" title="AI summary settings">⚙</button>
+      <button class="quiet icon" id="theme" type="button" aria-label="Toggle theme" title="Toggle theme">◐</button>
+    </div>
+  </header>
+
+  <main id="main" class="search home" tabindex="-1">
+    <div class="hero">
+      <div class="hero-logo" aria-hidden="true">🦉</div>
+      <h1>Find important findings again</h1>
+      <p class="muted">Search the notes and artifacts your coding agent saved on this PC. Partial words and small typos are found too.</p>
+    </div>
+    <form class="search-box" id="form" role="search" autocomplete="off">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <input id="q" type="search" placeholder="Search notes and artifacts (words, names, error text)" spellcheck="false" aria-label="Search NiOwl" maxlength="200" enterkeyhint="search">
+      <kbd title="Press / to search">/</kbd>
+      <button class="primary" type="submit">Search</button>
+    </form>
+    <div class="hero-foot">
+      <p class="muted small" id="summary"></p>
+      <div class="recent" id="recent" aria-label="Recently saved"></div>
+    </div>
+
+    <div class="results-wrap">
+      <div class="filters" role="group" aria-label="Filter results">
+        <div class="seg" role="radiogroup" aria-label="Kind">
+          <button type="button" role="radio" data-kind="" aria-checked="true">All</button>
+          <button type="button" role="radio" data-kind="note" aria-checked="false">Notes</button>
+          <button type="button" role="radio" data-kind="artifact" aria-checked="false">Artifacts</button>
+        </div>
+        <select id="project" aria-label="Project"><option value="">All projects</option></select>
+        <select id="sort" aria-label="Sort"><option value="">Most relevant</option><option value="newest">Newest</option></select>
+        <label class="date">From <input id="since" type="date" aria-label="Saved from"></label>
+        <label class="date">To <input id="until" type="date" aria-label="Saved until"></label>
+        <span class="count" id="count"></span>
+        <button class="primary ai-run" id="ai-run" type="button" hidden title="Summarize the top results with AI">✦ AI summary</button>
+      </div>
+      <section id="ai" class="ai" hidden aria-live="polite" aria-label="AI summary"></section>
+      <div class="layout">
+        <section id="results" class="results" aria-live="polite" tabindex="-1"></section>
+        <article id="reader" class="reader" hidden aria-live="polite"></article>
+      </div>
+    </div>
+  </main>
+
+  <section id="v-topics" class="view" hidden aria-label="Topics">
+    <div class="view-head">
+      <div><h2>Topics</h2><p class="muted small" id="topics-info"></p></div>
+      <div class="seg" id="topics-mode" role="radiogroup" aria-label="Topics view">
+        <button type="button" role="radio" data-mode="map" aria-checked="true">Topic map</button>
+        <button type="button" role="radio" data-mode="cloud" aria-checked="false">Word cloud</button>
+      </div>
+      <label class="zoom">Zoom <input id="topics-zoom" type="range" min="1" max="3" step="1" value="2" aria-label="Detail level">
+        <span id="topics-zoom-label">Medium</span></label>
+    </div>
+    <div id="topics-body" class="topics-body"></div>
+  </section>
+
+  <section id="v-graph" class="view" hidden aria-label="Graph">
+    <div class="view-head">
+      <div><h2>Graph</h2><p class="muted small" id="graph-info"></p></div>
+      <div class="chips" id="graph-kinds" aria-label="Show node kinds"></div>
+      <input id="graph-find" type="search" placeholder="Find a node" aria-label="Find a node" maxlength="80">
+      <div class="row"><button class="quiet icon" id="graph-out" type="button" aria-label="Zoom out">−</button>
+        <button class="quiet icon" id="graph-in" type="button" aria-label="Zoom in">＋</button>
+        <button class="quiet" id="graph-fit" type="button">Fit</button></div>
+    </div>
+    <div class="graph-wrap"><div id="graph-canvas" class="graph-canvas"></div><aside id="graph-panel" class="graph-panel"></aside></div>
+  </section>
+
+  <dialog id="dlg-new" aria-labelledby="new-title">
+    <form id="new-form" method="dialog">
+      <h2 id="new-title">New note</h2>
+      <label>Title<input id="n-title" required maxlength="200" autocomplete="off"></label>
+      <label>Note (markdown)<textarea id="n-body" required rows="10"></textarea></label>
+      <label>Tags <span class="hint">comma separated</span><input id="n-tags" autocomplete="off"></label>
+      <label>Project<input id="n-project" maxlength="120" autocomplete="off"></label>
+      <p class="hint">Never put passwords, tokens or keys in a note; secret-looking values are replaced with [redacted].</p>
+      <div class="row end"><button type="button" class="quiet" id="n-cancel">Cancel</button><button type="submit" class="primary" id="n-save">Save</button></div>
+    </form>
+  </dialog>
+  <dialog id="dlg-confirm" aria-labelledby="c-title">
+    <h2 id="c-title">Delete this note?</h2>
+    <p id="c-text"></p>
+    <div class="row end"><button type="button" class="quiet" id="c-no">Cancel</button><button type="button" class="danger" id="c-yes">Delete</button></div>
+  </dialog>
+  <dialog id="dlg-ai" aria-labelledby="ai-title" class="wide">
+    <form id="ai-form" method="dialog" novalidate>
+      <h2 id="ai-title">AI summary settings</h2>
+      <p class="hint">The summary reads the top notes found for your search (secret-looking values replaced, size limited) and asks one engine.
+        Nothing is sent until you press "AI summary".</p>
+      <fieldset>
+        <legend>Engine</legend>
+        <label>Use<select id="ai-engine">
+          <option value="auto">Automatic (first ready engine in the order below)</option>
+          <option value="claude_cli">Claude Code CLI</option>
+          <option value="nirina">NIRINA assistant</option>
+          <option value="api_key">Own API key</option>
+        </select></label>
+        <ol id="ai-order" class="order" aria-label="Automatic order"></ol>
+        <div id="ai-engines" class="engines"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Claude Code CLI</legend>
+        <label>Path to claude <span class="hint">empty = find it on PATH</span><input id="ai-claude" maxlength="500" autocomplete="off" spellcheck="false" aria-describedby="err-claude_path"><span class="field-err" id="err-claude_path"></span></label>
+      </fieldset>
+      <fieldset class="keys">
+        <legend>Own API keys</legend>
+        <p class="hint">Keys stay on this PC in a user-only file and are never shown again. The "Own API key" engine uses the
+          profile marked <strong>In use</strong>.</p>
+        <div id="ai-profiles" class="profiles" role="radiogroup" aria-label="API key in use"></div>
+        <p id="ai-keys-status" class="form-status" role="status" aria-live="polite"></p>
+        <button type="button" class="quiet add" id="ai-prof-add">+ Add API key</button>
+        <div id="ai-prof-form" class="prof-form" hidden>
+          <h3 id="ai-prof-title">Add API key</h3>
+          <div class="presets"><span class="hint">Quick fill:</span><span id="ai-presets" class="chips"></span></div>
+          <div class="grid2">
+            <label>Name<input id="ai-p-label" maxlength="60" placeholder="e.g. OpenRouter personal" autocomplete="off" spellcheck="false" aria-describedby="err-label"><span class="field-err" id="err-label"></span></label>
+            <label>Provider<select id="ai-p-provider" aria-describedby="err-provider"><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic (Messages API)</option></select><span class="field-err" id="err-provider"></span></label>
+          </div>
+          <label>Base URL <span class="hint" id="ai-p-base-hint"></span><input id="ai-p-base" maxlength="300" placeholder="https://…" autocomplete="off" spellcheck="false" aria-describedby="err-base_url"><span class="field-err" id="err-base_url"></span></label>
+          <label>Model <span class="hint">the exact model name your provider uses</span><input id="ai-p-model" maxlength="120" placeholder="model name from your provider" autocomplete="off" spellcheck="false" aria-describedby="err-model"><span class="field-err" id="err-model"></span></label>
+          <label>API key <span class="hint" id="ai-p-key-hint"></span><input id="ai-p-key" type="password" autocomplete="new-password" placeholder="Paste API key" spellcheck="false" aria-describedby="err-key"><span class="field-err" id="err-key"></span></label>
+          <div class="row end wrap"><span class="form-status grow" id="ai-prof-status" role="status" aria-live="polite"></span>
+            <button type="button" class="quiet" id="ai-prof-cancel">Cancel</button><button type="button" class="primary" id="ai-prof-save">Save profile</button></div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Topics and graph</legend>
+        <div class="grid2">
+          <label>Most topics<input id="v-topics-max" type="number" inputmode="numeric" aria-describedby="err-max_topics"><span class="field-err" id="err-max_topics"></span></label>
+          <label>Notes used (newest)<input id="v-notes-max" type="number" inputmode="numeric" aria-describedby="err-max_notes"><span class="field-err" id="err-max_notes"></span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Limits</legend>
+        <div class="grid2">
+          <label>Timeout (seconds)<input id="ai-timeout" type="number" inputmode="numeric" aria-describedby="err-timeout"><span class="field-err" id="err-timeout"></span></label>
+          <label>Sources per summary<input id="ai-sources" type="number" inputmode="numeric" aria-describedby="err-max_sources"><span class="field-err" id="err-max_sources"></span></label>
+          <label>Source text limit (characters)<input id="ai-chars" type="number" inputmode="numeric" aria-describedby="err-max_chars"><span class="field-err" id="err-max_chars"></span></label>
+          <label>Answer length (tokens, API key)<input id="ai-tokens" type="number" inputmode="numeric" aria-describedby="err-max_tokens"><span class="field-err" id="err-max_tokens"></span></label>
+        </div>
+        <label class="check"><input id="ai-incl" type="checkbox"> Also use notes saved from earlier AI summaries as sources</label>
+      </fieldset>
+      <div class="row end wrap dlg-foot"><span id="ai-status" class="form-status grow" role="status" aria-live="polite"></span>
+        <button type="button" class="quiet" id="ai-close">Close</button><button type="submit" class="primary" id="ai-save">Save settings</button></div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

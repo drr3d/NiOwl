@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I -B \"${CLAUDE_PLUGIN_ROOT}/mcp/niowl_mcp.py\" hook session-start --client claude-code",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I -B \"${CLAUDE_PLUGIN_ROOT}/mcp/niowl_mcp.py\" hook stop --client claude-code",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

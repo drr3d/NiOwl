@@ -1,0 +1,17 @@
+{
+  "name": "niowl",
+  "version": "0.4.0",
+  "description": "NiOwl for coding agents: save findings and published artifacts as searchable notes on this PC, search them before re-investigating and cite them as [n]. Works on its own; when NIRINA runs on this PC and the owner approves the agent, notes are copied to NIRINA and its saved answers are searched too.",
+  "author": {
+    "name": "NIRINA"
+  },
+  "license": "MIT",
+  "keywords": [
+    "nirina",
+    "niowl",
+    "knowledge",
+    "search",
+    "notes",
+    "mcp"
+  ]
+}

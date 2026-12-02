@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "niowl": {
+      "command": "${NIOWL_PYTHON:-python}",
+      "args": ["-I", "-B", "${CLAUDE_PLUGIN_ROOT}/mcp/niowl_mcp.py", "--client", "claude-code"],
+      "env": {}
+    }
+  }
+}

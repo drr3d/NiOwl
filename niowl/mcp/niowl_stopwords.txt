@@ -1,0 +1,15 @@
+# Stop words (Indonesian + English) left out of keywords, topics and the graph: language data, the same list as
+# addons/niowl/teks.py in NIRINA. One or more words per line; lines starting with # are ignored.
+yang dan di ke dari untuk ini itu dengan tidak ada saya anda kamu kami kita mereka bisa akan sudah belum juga atau karena
+jadi pada dalam oleh sebagai adalah agar supaya kalau jika bila maka lalu kemudian setelah sebelum sesudah saat ketika
+masih harus perlu boleh dapat lagi hanya saja pun tetap sama lain lainnya semua setiap tiap beberapa banyak sedikit lebih
+kurang paling sangat cukup sekali baru lama tadi nanti sekarang hari ini kemarin besok apa siapa mana kapan bagaimana
+mengapa kenapa berapa nya lah kah pula ya tidak bukan belum jangan tolong mohon silakan terima kasih oke ok baik
+seperti antara tanpa hingga sampai sejak selama terhadap tentang serta bahwa dimana yaitu yakni misalnya contoh mis dll
+dsb dst para sang si sebuah suatu satu dua tiga empat lima enam tujuh delapan sembilan sepuluh pertama kedua ketiga
+akhir awal bagian hal cara jenis bentuk kali buat bikin pakai memakai menggunakan dipakai digunakan gunakan membuat
+dibuat ada adanya sudah telah sedang lagi akan hendak mau ingin bisa dapat mampu ternyata memang benar betul
+the and or of to in on at for with by from as is are was were be been being this that these those it its into than then
+not no yes but if so do does did done can could should would will shall may might must have has had having you your we
+our they their he she him her them i me my mine us any all each every some such only also just more most less very
+about after before over under again further once here there when where why how what which who whom whose while during

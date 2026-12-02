@@ -1,0 +1,17 @@
+{
+  "name": "niowl",
+  "owner": {
+    "name": "NIRINA"
+  },
+  "metadata": {
+    "description": "NiOwl from NIRINA for coding agents: search saved answers and notes before re-investigating, save new findings."
+  },
+  "plugins": [
+    {
+      "name": "niowl",
+      "source": "./niowl",
+      "description": "Save findings and artifacts as searchable notes on this PC; with NIRINA, also search its saved answers (and Knowledge Base if allowed)."
+    }
+  ],
+  "description": "NiOwl for coding agents: searchable notes and artifacts on this PC, connected to NIRINA when it runs."
+}
