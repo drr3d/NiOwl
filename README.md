@@ -16,10 +16,10 @@ the same thing again, and cite them as `[n]` in answers. It needs only Python 3.
 and Knowledge Base as well.
 
 ```
-"Why does the nightly import fail on Mondays?"
+"How does the calculate_velocity module we built yesterday work?"
   -> agent calls niowl_search first
-  -> [1] "Import fails when the source folder is empty on weekends" (saved 3 weeks ago, with the fix)
-  -> answers from [1] instead of re-investigating for 20 minutes
+  -> [1] "calculate_velocity: sliding-window flow, edge cases, and entry points" (saved yesterday, with file:line refs)
+  -> answers from [1] instead of re-reading the codebase from scratch
 ```
 
 ## Contents
@@ -167,7 +167,7 @@ notes, because the store lives in your user folder, not in the Claude folder.
 
 You rarely call NiOwl yourself; the skills tell the agent when to use it. Typical prompts:
 
-- "Have we looked at the import timeout before?" → the agent searches NiOwl and answers with `[n]`.
+- "How does `calculate_velocity` handle missing frames?" → the agent searches NiOwl and answers with `[n]`.
 - "Save this finding to NiOwl." → a self-contained note with problem, finding, evidence and sources.
 - "Save the artifact we just published." → the link and the readable text of its source file are kept.
 - "What did we decide about the cache layer?" → `niowl-ask` gathers numbered sources and the agent answers.
@@ -382,11 +382,11 @@ answer by walking concept → evidence → cited answer instead of keyword match
 | O1 Ontology data model | Done (0.5): concepts, typed relations, evidence links, status (proposed → approved / rejected), provenance, versioned schema, audit log |
 | O2 Extraction | Done (0.5): candidate concepts from topics, keywords and technical names; one question per prompt (CQ-by-CQ style) |
 | O3 Human curation | Done (0.5): approval queue, bulk approve / reject / edit, proposed edges shown dashed in the graph until approved |
-| O4 Neuro-symbolic checks | OOPS!-style rules (is-a cycles, orphans, empty definitions, duplicate labels, domain/range violations); errors fed back to the model |
+| O4 Neuro-symbolic checks | In progress (next release): OOPS!-style rules (is-a / part-of cycles, orphans, empty definitions, duplicate labels, domain/range violations, stale evidence); errors fed back to the model |
 | O5 Alignment | Duplicates and synonyms by vectors and scores; only uncertain pairs go to an LLM as an oracle, the rest automatic or human |
-| O6 Population | New notes classified into approved concepts automatically |
-| O7 Grounding | Competency questions derived from the approved graph kept as tests; agents answer through the ontology with citations |
-| O8 Publishing | Concept pages, open export (SKOS, JSON-LD, OWL/Turtle), versioned change log |
+| O6 Population | In progress (next release): new notes linked to approved concepts automatically (offline, deterministic) |
+| O7 Grounding | In progress (0.6 adds approved concepts, synonyms, evidence, and relations in search): competency questions derived from the approved graph kept as tests; agents answer through the ontology with citations |
+| O8 Publishing | In progress (next release): open export (SKOS JSON-LD, RDF Turtle), concept pages, versioned change log |
 | O9 Evaluation | Small gold sets; precision / recall per stage, LLM-vs-human agreement, answered competency questions |
 
 Research this builds on:
