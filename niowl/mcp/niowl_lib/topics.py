@@ -21,6 +21,10 @@ def _tx_stopwords() -> frozenset:
         return frozenset()
     return frozenset(w for ln in lines if not ln.lstrip().startswith('#') for w in ln.split())
 _TX_STOP = _tx_stopwords()
+# Month names (short / full, Indonesian + English) are not topic words; they stay searchable. Same as teks.STOP_TOPIK.
+_TX_STOP_TOPIC = frozenset("jan feb mar apr mei jun jul agu agt ags sep okt nov des may aug oct dec januari februari maret april juni juli agustus september oktober november desember january february march june july august october december".split())
+# Raw ids (UUID, long hex hashes) are not useful entity chips. Same as teks._ID_MENTAH.
+_TX_RAW_ID = _re.compile(r'^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$')
 _TX_TOKEN = _re.compile(r"[^\W\d_][\w\-]*[^\W_]|[^\W\d_]{2,}")
 _TX_INLINE = _re.compile(r"`([^`\n]{2,80})`")
 _TX_FENCE = _re.compile(r"```.*?```", _re.S)
@@ -61,7 +65,7 @@ def tx_entities(text: str) -> list:
             out.append(s.lower())
     for m in _TX_PLAIN_ENTITY.finditer(tx_no_code(text)):
         out.append(m.group(0).lower())
-    return list(dict.fromkeys(h for h in out if len(h) >= 3))
+    return list(dict.fromkeys(h for h in out if len(h) >= 3 and not _TX_RAW_ID.match(h)))
 
 
 def _tx_dot(idx: tuple, val: tuple, dense: list) -> float:
@@ -147,7 +151,7 @@ def tx_model(notes: list, max_topics: int = None, deadline: float = None, p: dic
         return _tx_empty()
     tok_doc, ent_doc = [], []
     for d in notes:
-        t = tx_tokens(tx_no_code(f"{d.get('title') or ''}\n{d.get('body') or ''}"))
+        t = [x for x in tx_tokens(tx_no_code(f"{d.get('title') or ''}\n{d.get('body') or ''}")) if x not in _TX_STOP_TOPIC]
         tok_doc.append(t + tx_bigrams(t))
         ent_doc.append(tx_entities(d.get('body') or ''))
     df = _Counter()
