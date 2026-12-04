@@ -197,6 +197,7 @@ function conceptPanel() {
           onclick: () => { focusNode('o:' + c.id); show('graph'); }}) : null),
       c.definition ? el('p', {class: 'c-def', text: c.definition}) : el('p', {class: 'muted small', text: 'No definition yet.'}),
       (c.also_called || []).length ? el('p', {class: 'muted small', text: 'Also called: ' + c.also_called.join(', ')}) : null,
+      (c.data_map || []).length ? el('p', {class: 'muted small c-data-map', text: 'Data map (approved): ' + c.data_map.join('; ')}) : null,
       (c.relations || []).length ? el('ul', {class: 'c-rel', 'aria-label': `Relations of ${c.name}`},
         ...c.relations.map(relationItem)) : null)),
     S.also.length ? el('p', {class: 'muted small c-also', text: 'Also searched: ' + S.also.join(', ')}) : null);

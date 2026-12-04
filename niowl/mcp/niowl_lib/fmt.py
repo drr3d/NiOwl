@@ -34,6 +34,8 @@ def fmt_concepts(r: dict) -> list:
                      + (f" Also called: {', '.join(c['also_called'])}." if c.get('also_called') else ''))
         if c.get('relations'):
             lines.append('    ' + '; '.join(c['relations']))
+        if c.get('data_map'):                        # approved database tables / columns (from NIRINA Peta Data)
+            lines.append('    Data map (approved): ' + '; '.join(c['data_map']))
     if r.get('also_searched'):
         lines.append(f"Also searched: {', '.join(r['also_searched'])}.")
     return lines

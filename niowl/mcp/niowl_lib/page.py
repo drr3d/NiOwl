@@ -133,7 +133,8 @@ def _ui_concept(c: dict, source: str) -> dict:
     lst = lambda v, n, m: [txt(x, m) for x in (v if isinstance(v, list) else [])[:n] if txt(x, m)]   # noqa: E731
     out = {'name': txt(c.get('name'), 200), 'class': txt(c.get('class'), 80), 'definition': txt(c.get('definition'), 4000),
            'also_called': lst(c.get('also_called'), 30, 200), 'relations': lst(c.get('relations'), 30, 400),
-           'matched': txt(c.get('matched'), 200), 'source': source}
+           'matched': txt(c.get('matched'), 200), 'source': source,
+           'data_map': lst(c.get('data_map'), 8, 300)}
     if source == 'local' and _re.fullmatch(r'c[0-9a-f]{14}', str(c.get('id') or '')):
         out['id'] = c['id']
     return out
