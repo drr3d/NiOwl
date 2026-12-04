@@ -12,7 +12,7 @@
   "user": [
     "Question:\n{question}\n\n",
     "Sources (numbered):\n{sources}\n\n",
-    "Write the answer with [n] citations."
+    "Write the answer citing source numbers in brackets, e.g. [1], [2]."
   ],
   "source_item": "[{n}] {title} ({date}{project})\n{text}\n",
   "test": "Reply with the single word OK."

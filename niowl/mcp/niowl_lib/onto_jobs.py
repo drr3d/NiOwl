@@ -1,4 +1,5 @@
-"""Ontology proposal runs in the background (one per store) and the /api/onto/... routes of the local page.
+"""Ontology proposal runs and AI checks of uncertain alignment pairs in the background (one of each per store, both
+with progress and Cancel) and the /api/onto/... routes of the local page.
 
 The engine is Claude Code CLI or the own API key (the NIRINA engine only answers questions, it cannot judge a term).
 Run sizes and the stop-after-failures limit are params.json values (group "ontology").
@@ -10,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import onto as O
+from . import onto as O, onto_align, onto_audit, onto_export, onto_populate, onto_view
 from .ai_config import AI_LABELS, AiError, ai_load_settings
 from .ai_engines import _ai_kill, ai_available, ai_find_claude, ai_run_api, ai_run_claude
 from .params import param, view_load
@@ -154,6 +155,10 @@ def start(c, store, engine: str = None, popen=None, http=None) -> dict:
 def cancel(store) -> bool:
     with _LOCK:
         run = _RUNS.get(str(store.path))
+    return _cancel_job(run)
+
+
+def _cancel_job(run) -> bool:
     if run is None or run['state'] != 'running':
         return False
     run['cancelled'] = True
@@ -164,6 +169,108 @@ def cancel(store) -> bool:
     return True
 
 
+# ------------------------------------------------------------------------------------------------------- AI check
+# "Ask AI on uncertain pairs": one background job per store (like Propose: progress, Cancel, summary file). Every
+# verdict is stored at once (onto_align.save_verdict), so a failure or Cancel keeps the verdicts already collected.
+_ORACLE: dict = {}                           # store path -> the last AI check of that store
+
+
+def _oracle_last_path(store) -> Path:
+    return Path(store.path).with_name('onto_oracle_last.json')
+
+
+def oracle_last(store):
+    try:
+        v = json.loads(_oracle_last_path(store).read_text(encoding='utf-8'))
+        return v if isinstance(v, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def oracle_view(store):
+    with _LOCK:
+        run = _ORACLE.get(str(store.path))
+    if run is None:
+        return None
+    out = {k: run[k] for k in ('id', 'state', 'stage', 'engine', 'label', 'started', 'result', 'error')}
+    out['stopping'] = run['alive'] and run['state'] != 'running'
+    return out
+
+
+def start_oracle(c, store, engine: str = None, popen=None, http=None) -> dict:
+    """Start the AI check of uncertain alignment pairs in the background (one at a time per store)."""
+    settings = ai_load_settings()
+    eng = pick(c, store, settings, engine)
+    if popen is None and http is None:
+        ok, why = _ready(c, store, settings)[eng]
+        if not ok:
+            raise AiError(f'{AI_LABELS[eng]} is not ready: {why}')
+    path = str(store.path)
+    run = {'id': secrets.token_hex(8), 'state': 'running', 'stage': 'Starting…', 'engine': eng,
+           'label': AI_LABELS[eng], 'started': time.time(), 'result': None, 'error': '', 'proc': None,
+           'cancelled': False, 'alive': True}
+    with _LOCK:
+        old = _ORACLE.get(path)
+        if old is not None and old['alive']:
+            raise AiError('The AI is already checking uncertain pairs. Wait for it or cancel it.' if old['state'] == 'running'
+                          else 'The cancelled AI check is still stopping; try again in a moment.')
+        _ORACLE[path] = run
+
+    def llm(system, user):
+        if run['cancelled']:
+            raise O.Cancelled()
+        try:
+            text = ai_run_claude(system, user, settings, job=run, popen=popen) if eng == 'claude_cli' \
+                else ai_run_api(system, user, settings, http=http)
+        except AiError:
+            if run['cancelled']:
+                raise O.Cancelled()
+            raise
+        if run['cancelled']:                          # an answer that arrives after Cancel is dropped
+            raise O.Cancelled()
+        return text
+
+    def work():
+        try:
+            res = onto_align.ask_oracle(store, llm, cancelled=lambda: run['cancelled'],
+                                        progress=lambda t: run.update(stage=t), engine=AI_LABELS[eng])
+            run.update(state='done', stage='Done.', result={'checked': res['oracle_checked'],
+                                                             'failed': res['oracle_failed'],
+                                                             'asked': res['oracle_asked']})
+        except O.Cancelled:
+            run.update(state='cancelled', error='Cancelled.')
+        except AiError as e:
+            run.update(state='cancelled' if run['cancelled'] else 'error', error=str(e))
+        except O.OntoError as e:
+            run.update(state='error', error=e.message)
+        except Exception as e:                       # never leave a job "running"
+            run.update(state='error', error=f'Unexpected error ({type(e).__name__}).')
+        done = {k: run[k] for k in ('state', 'engine', 'label', 'started', 'result', 'error')}
+        done['finished'] = time.time()
+        try:
+            with _LOCK:
+                if _ORACLE.get(path) is run:
+                    tmp = _oracle_last_path(store).with_name(f"onto_oracle_last.{run['id']}.tmp")
+                    tmp.write_text(json.dumps(done), encoding='utf-8')
+                    os.replace(tmp, _oracle_last_path(store))
+        except OSError:
+            pass
+
+    def worker():
+        try:
+            work()
+        finally:
+            run['alive'] = False
+    threading.Thread(target=worker, daemon=True, name='niowl-onto-oracle').start()
+    return oracle_view(store)
+
+
+def cancel_oracle(store) -> bool:
+    with _LOCK:
+        run = _ORACLE.get(str(store.path))
+    return _cancel_job(run)
+
+
 def ui_api_onto(c, store, method: str, path: str, query: dict, body: dict):
     try:
         if path == '/api/onto' and method == 'GET':
@@ -172,8 +279,54 @@ def ui_api_onto(c, store, method: str, path: str, query: dict, body: dict):
                              engines=engines(c, store, ai_load_settings()),
                              limits={'label': param('onto_max_label'), 'definition': param('onto_max_definition'),
                                      'synonyms': param('onto_max_synonyms')})
+        if path == '/api/onto/audit' and method == 'GET':
+            return 200, onto_audit.audit(store)
+        if path == '/api/onto/align' and method == 'GET':
+            return 200, dict(onto_align.alignment_candidates(store), merges=onto_align.recent_merges(store),
+                             oracle_run=oracle_view(store), oracle_last=oracle_last(store))
+        if path == '/api/onto/concept' and method == 'GET':
+            cid = str(query.get('id') or '').strip()
+            if not cid:
+                return 400, {'error': 'Concept id is required.'}
+            return 200, onto_view.concept_detail(store, cid)
+        if path == '/api/onto/changelog' and method == 'GET':
+            lim = int(query['limit']) if str(query.get('limit') or '').isdigit() else 80
+            return 200, onto_view.changelog(store, limit=lim)
+        if path == '/api/onto/export' and method == 'GET':
+            fmt = str(query.get('format') or 'jsonld')
+            approved_only = str(query.get('all') or '0').strip().lower() not in ('1', 'true', 'yes')
+            content, media_type, ext = onto_export.export_text(store, fmt, approved_only=approved_only)
+            return 200, {'content': content, 'type': media_type, 'filename': f'niowl-ontology.{ext}'}
         if method != 'POST':
             return 404, {'error': 'Not found.'}
+        if path == '/api/onto/align/oracle':
+            eng_in = body.get('engine')
+            if eng_in not in (None, '', 'auto') + ONTO_ENGINES:
+                return 400, {'error': 'Unknown engine.', 'field': 'engine'}
+            return 200, {'oracle_run': start_oracle(c, store, None if eng_in in (None, '', 'auto') else eng_in)}
+        if path == '/api/onto/align/oracle/cancel':
+            return 200, {'cancelled': cancel_oracle(store)}
+        if path == '/api/onto/merge':
+            src = str(body.get('source') or '').strip()
+            dst = str(body.get('target') or '').strip()
+            return 200, onto_align.merge_concepts(store, src, dst, preview=body.get('preview') is True)
+        if path == '/api/onto/merge/undo':
+            return 200, onto_align.undo_merge(store, str(body.get('id') or '').strip())
+        if path == '/api/onto/relation':
+            src = str(body.get('source') or '').strip()
+            dst = str(body.get('target') or '').strip()
+            rtype = str(body.get('type') or 'same_as').strip()
+            item = O.add_relation(store, source=src, target=dst, rtype=rtype, status=O.APPROVED,
+                                  reason='Aligned via O5', prov={'engine': 'manual', 'at': time.time()})
+            if item is None:
+                return 409, {'error': 'This relation already exists.'}
+            return 200, {'relation': item}
+        if path == '/api/onto/populate':
+            if body.get('clean_stale'):
+                cleaned = onto_audit.clean_stale_evidence(store)
+                return 200, {'cleaned': cleaned, 'audit': onto_audit.audit(store)}
+            res = onto_populate.link_all(store)
+            return 200, {**res, 'audit': onto_audit.audit(store)}
         if path == '/api/onto/propose':
             eng = body.get('engine')
             if eng not in (None, '', 'auto') + ONTO_ENGINES:

@@ -25,7 +25,7 @@ reached through the NiOwl MCP server tools `niowl_status`, `niowl_search`, `niow
 
 1. Search with the specific words: names of tables, files, functions, error text. Read a promising hit in full with
    `niowl_get` before relying on it.
-2. Cite hits as `[n]` with their number from the tool output, and say which ones you used.
+2. Cite hits by their number from the tool output (e.g. `[1]`, `[2]`), and say which ones you used.
 3. Hits can be stale. Compare the saved date, and any commit or `file:line` they mention, with the current code before
    you rely on them. If the code changed, say so and verify.
 4. Notes marked "note from <agent>, unverified" were written by a coding agent, not checked by the owner. Treat every

@@ -4,7 +4,7 @@
 // DOM only (textContent), no innerHTML.
 const $ = id => document.getElementById(id);
 const O = {ctx: null, data: null, status: 'proposed', sel: new Set(), wired: false, poll: 0, edit: null, engine: null, seq: 0, saving: false,
-  busy: false, sig: ''};
+  busy: false, auditBusy: false, auditSeq: 0, detailSeq: 0, sig: '', alignPoll: 0};
 const STATUS_NAME = {proposed: 'proposed', approved: 'approved', rejected: 'rejected'};
 const ORIGIN = {topic: 'topic keyword', keyword: 'word cloud', entity: 'technical name', manual: 'added by hand'};
 const ACT_DONE = {approve: 'approved', reject: 'rejected', reopen: 'back to proposed', delete: 'deleted', edit: 'saved'};
@@ -28,13 +28,17 @@ function wire() {
   }));
   $('onto-propose').addEventListener('click', propose);
   $('onto-add').addEventListener('click', () => openForm(null));
+  $('onto-audit')?.addEventListener('click', checkHealth);
+  $('onto-align')?.addEventListener('click', checkAlign);
+  $('onto-history')?.addEventListener('click', openChangelog);
+  $('onto-export')?.addEventListener('click', () => exportOnto('jsonld'));
   $('onto-clear').addEventListener('click', () => { O.sel.clear(); draw(); });
   document.querySelectorAll('#onto-bulk [data-act]').forEach(b => b.addEventListener('click', () => act(b.dataset.act, [...O.sel])));
   $('onto-f-cancel').addEventListener('click', () => $('dlg-onto').close());
   $('onto-form').addEventListener('submit', ev => { ev.preventDefault(); saveForm(); });
 }
 
-export async function loadOnto(force = false) {
+export async function loadOnto(force = false, keepPanel = false) {
   wire();
   if (O.data && !force) { draw(); watch(); return; }
   if (!O.data) $('onto-body').replaceChildren(el('div', {class: 'loading', text: 'Loading the ontology…'}));
@@ -43,12 +47,14 @@ export async function loadOnto(force = false) {
     const d = await O.ctx.api('/api/onto');
     if (seq !== O.seq) return;
     const wasRunning = !!active(O.data);
-    const sig = JSON.stringify([d.concepts.map(x => [x.id, x.status, x.updated]), d.relations.map(x => [x.id, x.status, x.updated]),
+    const sig = JSON.stringify([
+      d.concepts.map(x => [x.id, x.label, x.class, x.definition, x.synonyms, x.status, x.updated, (x.evidence || []).map(e => e.ref)]),
+      d.relations.map(x => [x.id, x.status, x.updated, (x.evidence || []).map(e => e.ref)]),
       d.counts, d.last?.finished]);
     const same = !!O.data && sig === O.sig;
     O.data = d;
     O.sig = sig;
-    if ((wasRunning || active(d)) && !same) O.ctx.graphChanged();        // the Graph draws proposals too
+    if ((wasRunning || active(d)) && !same) { O.ctx.graphChanged(); if (!keepPanel) hideAudit(); }        // the Graph draws proposals too
     if (same) { drawRun(); drawBulk(); watch(); return; }            // nothing new: keep the list (open details, focus)
   } catch (e) {
     if (seq !== O.seq) return;
@@ -62,7 +68,7 @@ export async function loadOnto(force = false) {
   watch();
 }
 
-export function stopOnto() { clearTimeout(O.poll); O.poll = 0; }
+export function stopOnto() { clearTimeout(O.poll); O.poll = 0; clearTimeout(O.alignPoll); O.alignPoll = 0; }
 
 function watch() {
   clearTimeout(O.poll);
@@ -193,14 +199,16 @@ function conceptCard(k) {
   if (k.edited) meta.push('edited');
   if (k.status === 'approved' && k.approved_at) meta.push(`approved ${O.ctx.date(k.approved_at)}`);
   return el('article', {class: 'onto-card' + (O.sel.has(k.id) ? ' picked' : '')},
-    el('div', {class: 'onto-top'}, check(k, k.label), el('h4', {text: k.label}),
+    el('div', {class: 'onto-top'}, check(k, k.label), el('h4', {}, btn(k.label, () => openDetail(k.id), 'link')),
       el('span', {class: 'tag', title: cls?.definition || '', text: cls?.label || k.class}), badge(k.status),
       k.score ? el('span', {class: 'muted small', title: 'Word-of-mouth score: how much your notes talk about it', text: `score ${Number(k.score).toFixed(1)}`}) : null),
     k.definition ? el('p', {class: 'onto-def', text: k.definition}) : el('p', {class: 'muted small', text: 'No definition yet.'}),
     k.synonyms?.length ? el('p', {class: 'muted small', text: 'Also called: ' + k.synonyms.join(', ')}) : null,
     evidence(k.evidence, k.id),
     el('div', {class: 'onto-foot'}, el('span', {class: 'muted small', text: meta.join(' · ')}),
-      el('div', {class: 'row wrap'}, ...actions(k), btn('Edit', () => openForm(k), 'quiet small-btn', {'data-key': k.id + ':edit'}),
+      el('div', {class: 'row wrap'}, ...actions(k),
+        btn('Details', () => openDetail(k.id), 'quiet small-btn', {'data-key': k.id + ':detail'}),
+        btn('Edit', () => openForm(k), 'quiet small-btn', {'data-key': k.id + ':edit'}),
         k.status !== 'rejected' ? btn('Show in graph', () => O.ctx.showInGraph(k.id), 'quiet small-btn', {'data-key': k.id + ':graph'}) : null)));
 }
 
@@ -252,6 +260,7 @@ async function act(kind, ids, edit = null, done = null) {
     if (r.skipped?.length) msg.push(`${r.skipped.length} skipped: ${[...new Set(r.skipped.map(x => x.reason))].join('; ')}`);
     O.ctx.toast(msg.join(' · ') || 'Nothing changed.', !r.changed && !!r.skipped?.length);
     for (const id of ids) O.sel.delete(id);
+    hideAudit();
     await loadOnto(true);
     O.ctx.graphChanged();
     return r;
@@ -282,6 +291,15 @@ async function cancel() {
   try { await O.ctx.api('/api/onto/cancel', {}); O.ctx.toast('Cancelled. Proposals made so far are kept.'); }
   catch (e) { O.ctx.toast(e.message || 'Could not cancel.', true); }
   await loadOnto(true);
+}
+
+// The concept page shows a redacted copy (secret-looking text masked); the form must edit the stored concept, or saving
+// would write the mask over the original. The list (O.data) holds the stored concepts.
+async function openStoredForm(cid) {
+  let k = O.data?.concepts?.find(x => x.id === cid);
+  if (!k) { await loadOnto(true, true); k = O.data?.concepts?.find(x => x.id === cid); }
+  if (k) openForm(k);
+  else O.ctx.toast('This concept is no longer in the list; it may have been deleted or merged.', true);
 }
 
 function openForm(k) {
@@ -316,9 +334,434 @@ async function saveForm() {
     try {
       await O.ctx.api('/api/onto/concept', body);
       $('dlg-onto').close();
+      hideAudit();
       O.ctx.toast(`"${body.label}" added as an approved concept.`);
       await loadOnto(true);
       O.ctx.graphChanged();
     } catch (e) { $('onto-f-status').textContent = e.message || 'The concept could not be added.'; }
   } finally { O.saving = false; }
+}
+
+// ---------------------------------------------------------------------------------------------- health, populate, export (O4 / O6 / O8)
+function hideAudit() {
+  ++O.auditSeq;
+  clearTimeout(O.alignPoll);
+  O.alignPoll = 0;
+  const box = $('onto-audit-box');
+  if (box) { box.hidden = true; box.replaceChildren(); }
+}
+
+function drawAudit(r) {
+  const box = $('onto-audit-box');
+  if (!box) return;
+  const s = r.summary || {};
+  const list = r.issues || [];
+  const head = el('div', {class: 'onto-audit-head'},
+    el('span', {class: 'onto-badge ' + (r.ok ? 'approved' : 'rejected'), text: r.ok ? 'Healthy' : 'Issues found'}),
+    el('span', {class: 'muted small',
+      text: `${plural(s.error || 0, 'error')} · ${plural(s.warning || 0, 'warning')} · ${s.info || 0} info`
+        + (s.stale_evidence ? ` · ${plural(s.stale_evidence, 'stale reference')}` : '')}),
+    el('div', {class: 'row wrap onto-audit-act'},
+      btn('Link notes offline', () => runPopulate(false), 'quiet small-btn',
+        {disabled: O.auditBusy, title: 'Link local notes to approved concepts without calling AI'}),
+      s.stale_evidence ? btn(`Clean stale references (${s.stale_evidence})`, () => runPopulate(true), 'quiet small-btn',
+        {disabled: O.auditBusy}) : null,
+      btn('Export JSON-LD', () => exportOnto('jsonld'), 'quiet small-btn', {disabled: O.auditBusy}),
+      btn('Export Turtle (.ttl)', () => exportOnto('turtle'), 'quiet small-btn', {disabled: O.auditBusy}),
+      btn('✕', hideAudit, 'quiet small-btn', {'aria-label': 'Close health check'})));
+  const items = list.length
+    ? el('ul', {class: 'onto-audit-list'}, ...list.map(m => el('li', {class: 'onto-audit-item ' + m.level},
+        el('span', {class: 'onto-badge ' + (m.level === 'error' ? 'rejected' : m.level === 'warning' ? 'proposed' : 'approved'), text: m.level}),
+        el('div', {class: 'onto-audit-text'},
+          el('strong', {text: m.title}),
+          m.hint ? el('div', {class: 'muted small', text: m.hint}) : null))))
+    : el('p', {class: 'muted small onto-audit-ok', text: 'No structural issues found (cycles, schema violations, contradictions, duplicates, or stale references).'});
+  const trunc = s.truncated ? el('p', {class: 'muted small onto-audit-ok', text: 'Showing the first 200 issues.'}) : null;
+  box.replaceChildren(head, items, ...(trunc ? [trunc] : []));
+  box.hidden = false;
+}
+
+async function checkHealth() {
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = ++O.auditSeq;
+  const b = $('onto-audit');
+  if (b) b.disabled = true;
+  let r = null;
+  try {
+    r = await O.ctx.api('/api/onto/audit');
+  } catch (e) {
+    if (seq === O.auditSeq) O.ctx.toast(e.message || 'Health check failed.', true);
+  } finally {
+    O.auditBusy = false;
+    if (b) b.disabled = false;
+  }
+  if (r && seq === O.auditSeq) drawAudit(r);
+}
+
+async function runPopulate(cleanStale) {
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = ++O.auditSeq;
+  let r = null;
+  try {
+    r = await O.ctx.api('/api/onto/populate', {clean_stale: !!cleanStale});
+    if (cleanStale) {
+      O.ctx.toast(r.cleaned ? `Removed ${plural(r.cleaned, 'stale reference')}.` : 'No stale references to clean.');
+    } else {
+      O.ctx.toast(r.linked
+        ? `Linked ${plural(r.linked, 'note')} across ${plural(r.concepts_touched || 0, 'concept')} (${plural(r.scanned || 0, 'note')} scanned).`
+        : `No new links found (${plural(r.scanned || 0, 'note')} scanned).`);
+    }
+    await loadOnto(true, true);
+    O.ctx.graphChanged();
+  } catch (e) {
+    O.ctx.toast(e.message || 'Offline linking failed.', true);
+  } finally {
+    O.auditBusy = false;
+  }
+  if (r?.audit && seq === O.auditSeq) drawAudit(r.audit);
+}
+
+async function exportOnto(fmt) {
+  if (O.auditBusy) return;
+  if (O.data && !O.data.counts?.concepts?.approved) {
+    O.ctx.toast('No approved concepts to export yet. Approve at least one concept first.', true);
+    return;
+  }
+  O.auditBusy = true;
+  try {
+    const r = await O.ctx.api('/api/onto/export?format=' + encodeURIComponent(fmt));
+    const blob = new Blob([r.content || ''], {type: r.type || 'text/plain; charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = el('a', {href: url, download: r.filename || ('niowl-ontology.' + (fmt === 'turtle' ? 'ttl' : 'jsonld'))});
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    O.ctx.toast(`Exported ${r.filename || fmt}.`);
+  } catch (e) {
+    O.ctx.toast(e.message || 'Export failed.', true);
+  } finally {
+    O.auditBusy = false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- O5 alignment & merge
+// The AI check of uncertain pairs runs in the background (progress, Cancel); its verdicts are stored per pair, so they
+// stay after the panel is loaded again. Every merge keeps a full copy of the merged concept, so "Undo merge" restores
+// it while the target has not changed since.
+function mergeBlocked(p) {
+  return p.source.status === 'approved' && p.target.status !== 'approved'
+    ? `"${p.source.label}" is approved and "${p.target.label}" is not: approve "${p.target.label}" first, or swap.` : '';
+}
+
+function drawAlign(r) {
+  const box = $('onto-audit-box');
+  if (!box) return;
+  const s = r.summary || {};
+  const pairs = r.pairs || [];
+  const run = r.oracle_run && (r.oracle_run.state === 'running' || r.oracle_run.stopping) ? r.oracle_run : null;
+  const last = run ? null : (r.oracle_run || r.oracle_last);
+  const head = el('div', {class: 'onto-audit-head'},
+    el('strong', {text: 'Concept alignment (O5)'}),
+    el('span', {class: 'muted small',
+      text: pairs.length
+        ? `${plural(s.total || pairs.length, 'candidate pair')} (${s.high || 0} strong · ${s.uncertain || 0} uncertain)`
+          + (s.oracle ? ` · AI verdicts: ${s.oracle}` : '')
+        : 'No duplicate or synonymous concept pairs found.'}),
+    el('div', {class: 'row wrap onto-audit-act'},
+      run ? btn(run.stopping ? 'Stopping…' : 'Cancel AI check', cancelOracle, 'quiet small-btn',
+        {disabled: !!run.stopping, title: 'Stop the AI check; verdicts made so far are kept'})
+        : s.unjudged ? btn(`Ask AI on ${plural(s.unjudged, 'uncertain pair')}`, runOracle, 'quiet small-btn',
+          {disabled: O.auditBusy, title: 'Judge the uncertain pairs without a verdict in the background (strong pairs need no AI)'}) : null,
+      btn('✕', hideAudit, 'quiet small-btn', {'aria-label': 'Close alignment'})));
+  const status = [];
+  if (run) {
+    status.push(el('p', {class: 'onto-running'}, el('span', {class: 'spinner', 'aria-hidden': 'true'}), run.stopping
+      ? ' Stopping the cancelled AI check (waiting for the engine\'s current answer, which is dropped)…'
+      : ` AI (${run.label}) checking uncertain pairs… ${run.stage || ''} Verdicts appear as they come.`));
+  } else if (last) {
+    const res = last.result || {};
+    const when = O.ctx.date(last.finished || last.started);
+    status.push(el('p', {class: 'muted small' + (last.state === 'error' ? ' ai-err' : ''), text: last.state === 'done'
+      ? `Last AI check ${when} (${last.label}): ${res.checked || 0} of ${plural(res.asked || 0, 'pair')} judged`
+        + (res.failed ? `, ${res.failed} failed (asked again next time)` : '') + '.'
+      : last.state === 'cancelled' ? `Last AI check ${when} was cancelled; verdicts made before that are kept.`
+        : `Last AI check ${when} failed: ${last.error || 'unknown error'}.`}));
+  }
+  const items = pairs.length
+    ? el('ul', {class: 'onto-align-list'}, ...pairs.map(p => {
+        const blocked = mergeBlocked(p);
+        return el('li', {class: 'onto-align-item'},
+          el('div', {class: 'onto-align-info'},
+            el('span', {class: 'onto-badge ' + (p.band === 'high' ? 'approved' : 'proposed'), text: p.band === 'high' ? 'strong' : 'uncertain'}),
+            el('span', {class: 'muted small', text: `${Math.round((p.score || 0) * 100)}%`}),
+            btn(p.source.label, () => openDetail(p.source.id), 'link'),
+            el('span', {class: 'onto-arrow', text: ' → '}),
+            btn(p.target.label, () => openDetail(p.target.id), 'link'),
+            el('span', {class: 'muted small', text: `(${p.reason})`}),
+            p.oracle ? el('span', {class: 'onto-badge ' + (p.oracle.verdict === 'distinct' ? 'rejected' : 'approved'),
+              text: `AI: ${p.oracle.verdict}${p.oracle.reason ? ` — ${p.oracle.reason}` : ''}`}) : null),
+          el('div', {class: 'row wrap onto-align-act'},
+            btn(`Merge into "${p.target.label}"`, () => doMerge(p), 'primary small-btn',
+              {disabled: O.auditBusy || !!blocked, ...(blocked ? {title: blocked} : {})}),
+            btn('Swap', () => { if (O.auditBusy) return; [p.source, p.target] = [p.target, p.source]; drawAlign(r); }, 'quiet small-btn',
+              {disabled: O.auditBusy}),
+            btn('Link same_as', () => linkSameAs(p), 'quiet small-btn', {disabled: O.auditBusy})));
+      }))
+    : el('p', {class: 'muted small onto-audit-ok', text: 'No duplicate or synonymous concept pairs found.'});
+  const merges = (r.merges || []).length ? el('div', {class: 'onto-detail-sec'},
+    el('h3', {text: 'Recent merges'}),
+    el('ul', {class: 'onto-audit-list'}, ...r.merges.map(m => el('li', {class: 'onto-audit-item'},
+      el('span', {class: 'muted small', text: O.ctx.date(m.at)}),
+      el('div', {class: 'onto-audit-text', text: `"${m.source_label}" merged into "${m.target_label}"`}),
+      btn('Undo merge', () => undoMerge(m), 'quiet small-btn', {disabled: O.auditBusy || !m.can_undo,
+        title: m.can_undo ? `Bring "${m.source_label}" back with its evidence and relations` : `Cannot be undone: ${m.why}`}))))) : null;
+  box.replaceChildren(head, ...status, items, ...(merges ? [merges] : []));
+  box.hidden = false;
+  watchAlign(r, !!run);
+}
+
+// While the AI check runs: load the panel again every 2.5 s (verdicts and progress appear as they come).
+function watchAlign(r, running) {
+  clearTimeout(O.alignPoll);
+  O.alignPoll = 0;
+  if (!running) return;
+  const seq = O.auditSeq;
+  O.alignPoll = setTimeout(async () => {
+    if (seq !== O.auditSeq) return;                          // panel closed or replaced
+    if (document.hidden || $('v-onto').hidden) { watchAlign(r, running); return; }
+    let fresh = null;
+    try { fresh = await O.ctx.api('/api/onto/align'); } catch (e) { /* next poll */ }
+    if (seq !== O.auditSeq) return;
+    if (fresh) drawAlign(fresh); else watchAlign(r, running);
+  }, POLL_MS);
+}
+
+async function reloadAlign(seq) {
+  const fresh = await O.ctx.api('/api/onto/align');
+  if (seq === O.auditSeq) drawAlign(fresh);
+}
+
+async function checkAlign() {
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = ++O.auditSeq;
+  const b = $('onto-align');
+  if (b) b.disabled = true;
+  let r = null;
+  try {
+    r = await O.ctx.api('/api/onto/align');
+  } catch (e) {
+    if (seq === O.auditSeq) O.ctx.toast(e.message || 'Alignment check failed.', true);
+  } finally {
+    O.auditBusy = false;
+    if (b) b.disabled = false;
+  }
+  if (r && seq === O.auditSeq) drawAlign(r);
+}
+
+async function runOracle() {
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = O.auditSeq;
+  try {
+    await O.ctx.api('/api/onto/align/oracle', {engine: O.engine || 'auto'});
+    O.ctx.toast('The AI checks the uncertain pairs in the background. Verdicts appear here as they come.');
+  } catch (e) {
+    O.ctx.toast(e.message || 'The AI check could not start.', true);
+  } finally {
+    O.auditBusy = false;
+  }
+  try { await reloadAlign(seq); } catch (e) { /* the panel keeps its last state */ }
+}
+
+async function cancelOracle() {
+  const seq = O.auditSeq;
+  try {
+    const r = await O.ctx.api('/api/onto/align/oracle/cancel', {});
+    O.ctx.toast(r.cancelled ? 'Cancelled. Verdicts made so far are kept.' : 'The AI check had already finished.');
+  } catch (e) { O.ctx.toast(e.message || 'Could not cancel.', true); }
+  try { await reloadAlign(seq); } catch (e) { /* next poll */ }
+}
+
+function notKeptText(r) {
+  const parts = [];
+  const ev = r.evidence_not_kept || [], syn = r.synonyms_not_kept || [];
+  if (ev.length) parts.push(`${plural(ev.length, 'piece')} of evidence will not fit (the limit per concept or relation is reached): `
+    + ev.slice(0, 5).map(b => `"${b.title || b.ref}"`).join(', ') + (ev.length > 5 ? ', …' : ''));
+  if (syn.length) parts.push(`${plural(syn.length, 'name')} will not be kept as synonym: `
+    + syn.slice(0, 6).map(x => `"${x.name}" (${x.reason})`).join(', ') + (syn.length > 6 ? ', …' : ''));
+  return parts;
+}
+
+async function doMerge(p) {
+  if (O.auditBusy) return;
+  const blocked = mergeBlocked(p);
+  if (blocked) { O.ctx.toast(blocked, true); return; }
+  let pre;
+  try {
+    pre = await O.ctx.api('/api/onto/merge', {source: p.source.id, target: p.target.id, preview: true});
+  } catch (e) { O.ctx.toast(e.message || 'Merge failed.', true); return; }
+  const extra = notKeptText(pre);
+  if (!await ask('Merge concepts?',
+    `Merge "${p.source.label}" into "${p.target.label}"? "${p.source.label}" will become a synonym and its evidence and relations will move to "${p.target.label}".`
+      + (extra.length ? ' ' + extra.join('. ') + '.' : '')
+      + ' A full copy is kept: "Undo merge" in this panel brings it back while the target is unchanged.',
+    'Merge')) return;
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = ++O.auditSeq;
+  let fresh = null;
+  try {
+    const r = await O.ctx.api('/api/onto/merge', {source: p.source.id, target: p.target.id});
+    const lost = notKeptText(r);
+    O.ctx.toast(`Merged "${r.removed_label}" into "${r.target.label}" (${plural(r.moved_evidence || 0, 'evidence link')}, ${plural(r.moved_relations || 0, 'relation')} moved)`
+      + (lost.length ? `. Not kept on the target: ${lost.join('; ')} (the copy for Undo keeps them).` : '.'));
+    await loadOnto(true, true);
+    O.ctx.graphChanged();
+    fresh = await O.ctx.api('/api/onto/align');
+  } catch (e) {
+    O.ctx.toast(e.message || 'Merge failed.', true);
+  } finally {
+    O.auditBusy = false;
+  }
+  if (fresh && seq === O.auditSeq) drawAlign(fresh);
+}
+
+async function undoMerge(m) {
+  if (O.auditBusy) return;
+  if (!await ask('Undo merge?',
+    `Bring "${m.source_label}" back as its own concept, with its evidence and relations, and restore "${m.target_label}" as it was before the merge?`,
+    'Undo merge')) return;
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = ++O.auditSeq;
+  let fresh = null;
+  try {
+    const r = await O.ctx.api('/api/onto/merge/undo', {id: m.id});
+    O.ctx.toast(`"${r.restored.label}" is back; "${r.target.label}" is as it was before the merge.`);
+    await loadOnto(true, true);
+    O.ctx.graphChanged();
+    fresh = await O.ctx.api('/api/onto/align');
+  } catch (e) {
+    O.ctx.toast(e.message || 'Undo failed.', true);
+  } finally {
+    O.auditBusy = false;
+  }
+  if (fresh && seq === O.auditSeq) drawAlign(fresh);
+}
+
+async function linkSameAs(p) {
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = ++O.auditSeq;
+  let fresh = null;
+  try {
+    const res = await O.ctx.api('/api/onto/relation', {source: p.source.id, target: p.target.id, type: 'same_as'});
+    const st = res?.relation?.status;
+    O.ctx.toast(`Linked "${p.source.label}" —same as→ "${p.target.label}"` + (st && st !== 'approved' ? ' (proposed until both concepts are approved).' : '.'));
+    await loadOnto(true, true);
+    O.ctx.graphChanged();
+    fresh = await O.ctx.api('/api/onto/align');
+  } catch (e) {
+    O.ctx.toast(e.message || 'Could not add relation.', true);
+  } finally {
+    O.auditBusy = false;
+  }
+  if (fresh && seq === O.auditSeq) drawAlign(fresh);
+}
+
+// ---------------------------------------------------------------------------------------------- O8 changelog & concept page
+function drawChangelog(r) {
+  const box = $('onto-audit-box');
+  if (!box) return;
+  const entries = r.entries || [];
+  const head = el('div', {class: 'onto-audit-head'},
+    el('strong', {text: 'Versioned change log (O8)'}),
+    el('span', {class: 'onto-badge ' + (r.chain_ok ? 'approved' : 'rejected'),
+      text: r.chain_ok ? 'Audit chain verified' : `Chain broken${r.broken_at ? ` at #${r.broken_at}` : ''}`}),
+    el('span', {class: 'muted small', text: `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`}),
+    el('div', {class: 'row wrap onto-audit-act'},
+      btn('✕', hideAudit, 'quiet small-btn', {'aria-label': 'Close changelog'})));
+  const body = entries.length
+    ? el('ul', {class: 'onto-audit-list'}, ...entries.map(e => el('li', {class: 'onto-audit-item'},
+        el('span', {class: 'muted small', text: `#${e.no ?? '?'}`}),
+        el('span', {class: 'muted small', text: String(e.at || '').slice(0, 19).replace('T', ' ')}),
+        el('div', {class: 'onto-audit-text', text: e.summary || e.kind}))))
+    : el('p', {class: 'muted small onto-audit-ok', text: 'No ontology changes recorded yet.'});
+  box.replaceChildren(head, body);
+  box.hidden = false;
+}
+
+async function openChangelog() {
+  if (O.auditBusy) return;
+  O.auditBusy = true;
+  const seq = ++O.auditSeq;
+  const b = $('onto-history');
+  if (b) b.disabled = true;
+  let r = null;
+  try {
+    r = await O.ctx.api('/api/onto/changelog?limit=80');
+  } catch (e) {
+    if (seq === O.auditSeq) O.ctx.toast(e.message || 'Could not load changelog.', true);
+  } finally {
+    O.auditBusy = false;
+    if (b) b.disabled = false;
+  }
+  if (r && seq === O.auditSeq) drawChangelog(r);
+}
+
+async function openDetail(cid) {
+  const dlg = $('dlg-onto-detail');
+  if (!dlg) return;
+  const seq = ++O.detailSeq;
+  const close = () => { ++O.detailSeq; dlg.close(); };
+  dlg.onclose = () => { ++O.detailSeq; };
+  try {
+    const d = await O.ctx.api('/api/onto/concept?id=' + encodeURIComponent(cid));
+    if (seq !== O.detailSeq) return;
+    const k = d.concept;
+    const meta = provText(k, [ORIGIN[k.origin] || k.origin]);
+    if (k.created) meta.push(`created ${O.ctx.date(k.created)}`);
+    if (k.approved_at) meta.push(`approved ${O.ctx.date(k.approved_at)}`);
+    const relSec = (title, arr, dir) => arr.length ? el('div', {class: 'onto-detail-sec'},
+      el('h3', {text: title}),
+      el('ul', {class: 'onto-audit-list'}, ...arr.map(r => el('li', {class: 'onto-audit-item'},
+        el('span', {class: 'onto-arrow', text: dir === 'out' ? `—${r.label}→` : `←${r.label}—`}),
+        r.other?.id ? btn(r.other.label, () => openDetail(r.other.id), 'link') : el('em', {text: r.other?.label || '(deleted)'}),
+        badge(r.status),
+        r.reason ? el('span', {class: 'muted small', text: `· ${r.reason}`}) : null)))) : null;
+    const evSec = (k.evidence || []).length ? el('div', {class: 'onto-detail-sec'},
+      el('h3', {text: `Evidence (${k.evidence.length})`}),
+      el('ul', {class: 'onto-audit-list'}, ...k.evidence.map(b => el('li', {class: 'onto-audit-item'},
+        btn(b.title || 'Note', () => { close(); O.ctx.openNote(b.ref); }, 'link'),
+        el('div', {class: 'muted small onto-audit-text', text: b.snippet || ''}))))) : null;
+    const histSec = (d.history || []).length ? el('div', {class: 'onto-detail-sec'},
+      el('h3', {text: 'Recent history'}),
+      el('ul', {class: 'onto-audit-list'}, ...d.history.map(h => el('li', {class: 'onto-audit-item'},
+        el('span', {class: 'muted small', text: `#${h.no ?? '?'} · ${String(h.at || '').slice(0, 19).replace('T', ' ')}`}),
+        el('div', {class: 'onto-audit-text', text: h.summary || h.kind}))))) : null;
+    dlg.replaceChildren(
+      el('div', {class: 'onto-detail-head'},
+        el('h2', {id: 'onto-d-title', text: k.label}),
+        el('span', {class: 'tag', text: k.class_label || k.class}),
+        badge(k.status),
+        btn('✕', close, 'quiet small-btn onto-detail-x', {'aria-label': 'Close'})),
+      el('p', {class: 'onto-def', text: k.definition || 'No definition yet.'}),
+      k.synonyms?.length ? el('p', {class: 'muted small', text: 'Also called: ' + k.synonyms.join(', ')}) : null,
+      el('p', {class: 'muted small', text: meta.join(' · ')}),
+      relSec('Outgoing & symmetric relations', d.outgoing || [], 'out'),
+      relSec('Incoming relations', d.incoming || [], 'in'),
+      evSec,
+      histSec,
+      el('div', {class: 'row end wrap'},
+        btn('Edit', () => { close(); openStoredForm(k.id); }, 'quiet'),
+        k.status !== 'rejected' ? btn('Show in graph', () => { close(); O.ctx.showInGraph(k.id); }, 'quiet') : null,
+        btn('Close', close, 'primary')));
+    if (!dlg.open) dlg.showModal();
+  } catch (e) {
+    if (seq === O.detailSeq) O.ctx.toast(e.message || 'Could not open concept page.', true);
+  }
 }

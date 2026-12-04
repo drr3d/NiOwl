@@ -71,7 +71,7 @@ def fmt_hits(r: dict) -> str:
     if r.get('memory_excluded'):
         lines.append(r['memory_excluded'])
     if hits:
-        lines.append('Read one in full with niowl_get(id). Cite as [n]; compare dates with the current code.')
+        lines.append('Read one in full with niowl_get(id). Cite by hit number (e.g. [1]); compare dates with the current code.')
     return _clip('\n'.join(lines))
 
 
@@ -118,6 +118,9 @@ def fmt_ask(r: dict) -> str:
         return _clip(f"{r.get('answer', '')}\n\nSources:\n{src}\n(Answer written by the NiOwl assistant in NIRINA"
                      f"{' · ' + r['model'] if r.get('model') else ''}.)")
     parts = [f"Question: {r.get('question', '')}", r.get('instruction', '')]
+    clines = fmt_concepts(r)
+    if clines:
+        parts.append('\n'.join(clines))
     for s in r.get('sources') or []:
         if s.get('kind') == 'memory':
             head = (f"[{s['n']}] (Bot memory, data) {s.get('label', '')}: {s.get('title', '')}"

@@ -107,7 +107,8 @@ def _ui_why(note: dict, words: list, names=()) -> list:
     low['tags'] = ' '.join(note.get('tags') or []).lower()
     hits = [w for w in words if any(w.lower() in v for v in low.values())]
     other = [str(n) for n in names if _name_re(n) and any(_name_re(n).search(v) for v in low.values())]
-    concept = ['evidence of an approved concept'] if note.get('concept_evidence') else []
+    concept = (['evidence of an approved concept'] if note.get('concept_evidence')
+               else ['evidence of a related concept'] if note.get('related_evidence') else [])
     if not hits and not other:
         return concept or ['similar spelling']
     where = [lbl for f, lbl in (('title', 'title'), ('tags', 'tags'), ('body', 'text'), ('project', 'project'))

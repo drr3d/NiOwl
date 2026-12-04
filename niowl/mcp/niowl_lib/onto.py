@@ -4,21 +4,19 @@ An LLM proposes concepts and typed relations from the notes on this PC, each wit
 rejects or edits them on the local page (Ontology tab). Nothing counts until it is approved. Standard library only.
 
 Tables live in the plugin store (niowl.db) next to the notes:
-    onto_concept   id, label, label_norm (unique), class (TBox), definition, synonyms JSON, status, score, origin,
-                   prov JSON (engine, prompt version, job, time, confidence), schema_version, edited, created, updated,
-                   approved_at
+    onto_concept   id, label, label_norm (unique), class (TBox), definition, synonyms JSON, status, score, origin, prov
+                   JSON (engine, prompt version, job, time, confidence), schema_version, edited, created, updated, approved_at
     onto_relation  id, source, target, type (TBox), status, score, reason, prov JSON, created, updated, approved_at;
                    unique per (source, target, type); symmetric relations stored with source < target
     onto_evidence  object (concept / relation id), ref (note id "loc.<hex>"), title, snippet
     onto_skipped   terms the LLM judged "not a concept": not asked again until "Reconsider skipped terms"
+    onto_oracle / onto_merge   AI verdict per alignment pair (a < b) / full copy of a merged concept for "Undo merge"
 
 Status: proposed -> approved / rejected; reopen sends back to proposed. A relation is approved only when both
 concepts are approved and the TBox domain/range allows it (symbolic check, not the LLM). Rejecting a concept also
 rejects its relations; reopening an approved concept sends its approved relations back to proposed. Every change is
-appended to a hash-chained audit log (onto_audit.jsonl next to the plugin config).
-
-The TBox (ontologi_skema.json) and prompts (prompt_ontologi.json) are byte-identical copies of NIRINA's files (kept so
-by a test), so both sides propose the same kind of ontology.
+appended to a hash-chained audit log (onto_audit.jsonl next to the plugin config). The TBox (ontologi_skema.json) and
+prompts (prompt_ontologi.json) are byte-identical copies of NIRINA's (kept so by a test): both propose alike.
 """
 from __future__ import annotations
 
@@ -63,6 +61,10 @@ CREATE TABLE IF NOT EXISTS onto_evidence (
     PRIMARY KEY (object, ref));
 CREATE TABLE IF NOT EXISTS onto_skipped (
     label_norm TEXT PRIMARY KEY, term TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS onto_oracle (a TEXT NOT NULL, b TEXT NOT NULL, verdict TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '', engine TEXT NOT NULL DEFAULT '', at REAL NOT NULL, PRIMARY KEY (a, b));
+CREATE TABLE IF NOT EXISTS onto_merge (id TEXT PRIMARY KEY, at REAL NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL,
+    source_label TEXT NOT NULL DEFAULT '', target_label TEXT NOT NULL DEFAULT '', copy TEXT NOT NULL, undone REAL);
 """
 
 
@@ -396,6 +398,7 @@ def action(store, act: str, ids, edit: dict = None) -> dict:
                 db.execute(f'DELETE FROM {table} WHERE id=?', (i,))
                 db.execute('DELETE FROM onto_evidence WHERE object=?', (i,))
                 if table == 'onto_concept':
+                    db.execute('DELETE FROM onto_oracle WHERE a=? OR b=?', (i, i))
                     rel = [x[0] for x in db.execute('SELECT id FROM onto_relation WHERE source=? OR target=?', (i, i))]
                     for rid in rel:
                         db.execute('DELETE FROM onto_relation WHERE id=?', (rid,))
@@ -629,13 +632,15 @@ def _evidence_text(ev) -> str:
     return '\n'.join(f"[{i}] {b['title']}: {b['snippet']}" for i, b in enumerate(ev, 1)) or '(none)'
 
 
-def judge_concept(term: str, ev: list, llm, p: dict):
+def judge_concept(term: str, ev: list, llm, p: dict, *, feedback: str = ''):
     """(proposal | None, reason when None)."""
     s = schema()
     classes = '\n'.join(f"- {c['id']}: {c['definition']}" for c in s['classes'])
     part = p['konsep']
-    v = read_json(llm(part['sistem'], fill(part['pengguna'], {'term': term, 'classes': classes,
-                                                               'evidence': _evidence_text(ev)})))
+    user_txt = fill(part['pengguna'], {'term': term, 'classes': classes, 'evidence': _evidence_text(ev)})
+    if feedback:
+        user_txt += '\n\n' + feedback
+    v = read_json(llm(part['sistem'], user_txt))
     if v is None:
         return None, 'unreadable answer'
     if not _true(v.get('is_concept')):
@@ -656,14 +661,17 @@ def judge_concept(term: str, ev: list, llm, p: dict):
             'confidence': _confidence(v.get('confidence'))}, ''
 
 
-def judge_relation(a: dict, b: dict, ev: list, llm, p: dict):
+def judge_relation(a: dict, b: dict, ev: list, llm, p: dict, *, feedback: str = ''):
     s = schema()
     rels = '\n'.join(f"- {r['id']}: {r['definition']}" for r in s['relations'])
     part = p['relasi']
-    v = read_json(llm(part['sistem'], fill(part['pengguna'], {
+    user_txt = fill(part['pengguna'], {
         'a_label': a['label'], 'a_class': a['class'], 'a_def': a.get('definition') or '(no definition)',
         'b_label': b['label'], 'b_class': b['class'], 'b_def': b.get('definition') or '(no definition)',
-        'evidence': _evidence_text(ev), 'relations': rels})))
+        'evidence': _evidence_text(ev), 'relations': rels})
+    if feedback:
+        user_txt += '\n\n' + feedback
+    v = read_json(llm(part['sistem'], user_txt))
     if v is None:
         return None
     rtype = str(v.get('relation') or '').strip().lower()
@@ -679,9 +687,11 @@ def run(store, model: dict, *, search, llm, engine: str = '', job_id: str = '', 
         progress=lambda t: None, stop_errors=(), max_candidates: int = 12, max_pairs: int = 20, evidence: int = 3) -> dict:
     """One proposal run. `search(term)` -> note dicts, `llm(system, user)` -> text. Errors listed in `stop_errors`
     (cancel, engine missing) stop the run; any other error only skips one item."""
+    from . import onto_audit
+    fb_txt, n_fb = onto_audit.feedback_for_llm(store)
     p = prompts()
     out = {'candidates': 0, 'concepts': 0, 'not_concept': 0, 'clash': 0, 'no_evidence': 0, 'relations': 0,
-           'schema_rejected': 0, 'pairs': 0, 'errors': 0, 'started': time.time()}
+           'schema_rejected': 0, 'pairs': 0, 'errors': 0, 'feedback_issues': n_fb, 'started': time.time()}
 
     def check():
         if cancelled():
@@ -708,7 +718,7 @@ def run(store, model: dict, *, search, llm, engine: str = '', job_id: str = '', 
             continue
         check()
         try:
-            u, why = judge_concept(c['term'], ev, llm, p)
+            u, why = judge_concept(c['term'], ev, llm, p, feedback=fb_txt)
         except Exception as e:
             if stopping(e):
                 raise
@@ -764,7 +774,7 @@ def run(store, model: dict, *, search, llm, engine: str = '', job_id: str = '', 
             together = [x for x in ev_of.get(a['id'], []) if x['ref'] in refs_b] or \
                 (ev_of.get(a['id'], [])[:1] + ev_of.get(b['id'], [])[:1])
             try:
-                r = judge_relation(a, b, together[:evidence], llm, p)
+                r = judge_relation(a, b, together[:evidence], llm, p, feedback=fb_txt)
             except Exception as e:
                 if stopping(e):
                     raise

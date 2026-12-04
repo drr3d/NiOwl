@@ -171,7 +171,7 @@ async function search(append = false) {
   } catch (e) { fail(e); }
 }
 const REMOTE_KIND = {saved: 'saved in NIRINA', kb: 'Knowledge Base', memory: 'bot memory'};
-const CONCEPT_WHY = /^(evidence of an approved concept|other name: )/;
+const CONCEPT_WHY = /^(evidence of an (approved|related) concept|other name: )/;
 function why(list) {
   return (list || []).length ? el('div', {class: 'why'}, ...list.map(w => el('span',
     {class: 'badge' + (CONCEPT_WHY.test(w) ? ' concept' : ''), text: w}))) : null;
@@ -733,6 +733,12 @@ $('ai-form').addEventListener('submit', async ev => {
   } finally { $('ai-save').disabled = false; }
 });
 $('ai-run').onclick = aiRun;
+const topBar = document.querySelector('.top');
+if (topBar) {
+  const syncTopH = () => document.documentElement.style.setProperty('--top-h', `${topBar.offsetHeight}px`);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncTopH).observe(topBar);
+  syncTopH();
+}
 if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'light';
 setInterval(loadStatus, 30000);             // live NIRINA state; also keeps the page server alive while this tab is open
 loadStatus().then(loadRecent);

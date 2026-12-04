@@ -302,6 +302,12 @@ class LocalStore:
                 self.optimize()
             except sqlite3.Error:
                 pass
+        if param('onto_auto_populate'):
+            try:
+                from . import onto_populate
+                onto_populate.link_note(self, LOCAL_PREFIX + nid, title, body)
+            except Exception:
+                pass
         return {'id': LOCAL_PREFIX + nid, 'ref': nid, 'title': title, 'redacted': r1 or r2 or r3}
 
     def get(self, item_id: str):
@@ -338,7 +344,7 @@ class LocalStore:
 
     def search(self, query: str, limit: int = 8, skip_synced: bool = False, *, kind: str = None,
                project: str = None, newest: bool = False, offset: int = 0, since: float = None,
-               until: float = None, alternatives: dict = None, boost=()) -> list:
+               until: float = None, alternatives: dict = None, boost=(), neighbor_boost=()) -> list:
         """Ranked notes (dicts; `snip` = snippet around the matched words with SNIPPET_OPEN/CLOSE markers).
 
         Ontology (onto_search.context), both optional: `alternatives` = {name in the query: [other names]}: that name
@@ -346,12 +352,17 @@ class LocalStore:
         of 2+ characters as a prefix, a one-letter name only as that whole word); the other query words stay required;
         a name not found as whole query words, or inside a longer name already used, is not used (see _terms);
         `boost` = note ids ('loc.…', evidence of an approved concept named in the query): ranked first (newest order:
-        only added), also when the words do not match, and marked `concept_evidence`."""
+        only added), also when the words do not match, and marked `concept_evidence`; `neighbor_boost` = evidence of
+        concepts one approved relation away, ranked after the matched direct evidence and marked `related_evidence`
+        (not `concept_evidence`: it is not evidence of the named concept)."""
         import re
         words = re.findall(r'\w+', str(query or ''), re.UNICODE)[:12]
         terms, _ = self._terms(words, alternatives)
         refs = list(dict.fromkeys(str(b)[len(LOCAL_PREFIX):] for b in boost or ()
                                   if str(b).startswith(LOCAL_PREFIX) and len(str(b)) > len(LOCAL_PREFIX)))
+        nbr_refs = [r for r in dict.fromkeys(str(b)[len(LOCAL_PREFIX):] for b in neighbor_boost or ()
+                                             if str(b).startswith(LOCAL_PREFIX) and len(str(b)) > len(LOCAL_PREFIX))
+                    if r not in refs]
         cond, arg = ' AND n.deleted=0', []
         if skip_synced:
             cond += " AND n.sync_state != 'synced'"
@@ -364,8 +375,8 @@ class LocalStore:
         if until is not None:
             cond, arg = cond + ' AND n.created < ?', arg + [float(until)]
         page = [max(1, int(limit)), max(0, int(offset))]
-        if words and refs:                       # evidence notes join the ranked list: rank the top of it, then cut
-            page = [page[0] + page[1] + len(refs), 0]
+        if words and (refs or nbr_refs):         # evidence notes join the ranked list: rank the top of it, then cut
+            page = [page[0] + page[1] + len(refs) + len(nbr_refs), 0]
         with self._tx() as db:
             if not words:
                 return [self._row(r) for r in db.execute(
@@ -383,7 +394,7 @@ class LocalStore:
                     larg += [x for a in alts for w in (a if isinstance(a, tuple) else (a,)) for x in (f'%{w}%',) * 3]
                 rows = db.execute('SELECT n.* FROM notes n WHERE (' + ' AND '.join(like) + ')' + cond
                                   + ' ORDER BY n.created DESC LIMIT ? OFFSET ?', (*larg, *arg, *page)).fetchall()
-                return self._with_evidence(db, rows, refs, cond, arg, newest, limit, offset)
+                return self._with_evidence(db, rows, refs, cond, arg, newest, limit, offset, nbr_refs)
             order = 'n.created DESC' if newest else 'rank_, n.created DESC'
 
             def run(table: str, match: str, weights: str):
@@ -418,7 +429,7 @@ class LocalStore:
                     if not rows:
                         grams = sorted({w[i:i + 3] for w in tri for i in range(len(w) - 2)})[:40]
                         rows = run('notes_tri', ' OR '.join(q(g) for g in grams), weights)
-            return self._with_evidence(db, rows, refs, cond, arg, newest, limit, offset)
+            return self._with_evidence(db, rows, refs, cond, arg, newest, limit, offset, nbr_refs)
 
     @staticmethod
     def _terms(words: list, alternatives: dict):
@@ -455,25 +466,35 @@ class LocalStore:
             used.append(name)
         return terms, used
 
-    def _with_evidence(self, db, rows, refs, cond, arg, newest, limit, offset) -> list:
-        """Ranked rows + the evidence notes (refs) that passed the same filters: evidence first (those that matched the
-        words in their rank, then the rest newest first), then the other rows; newest order: by date only."""
-        if not refs:
+    def _with_evidence(self, db, rows, refs, cond, arg, newest, limit, offset, nbr_refs=()) -> list:
+        """Ranked rows + direct evidence notes (refs) + 1-hop neighbor evidence (nbr_refs) passing the same filters:
+        direct evidence first (matched in rank, then rest newest first), then matched neighbor evidence, other matched
+        rows, and unmatched neighbor evidence; newest order: by date only."""
+        all_refs = list(refs) + list(nbr_refs)
+        if not all_refs:
             return [self._row(r) for r in rows]
         got = {r['id'] for r in rows}
-        miss = [x for x in refs if x not in got]
+        miss = [x for x in all_refs if x not in got]
         extra = db.execute('SELECT n.*, NULL AS snip FROM notes n WHERE n.id IN (' + ','.join('?' * len(miss)) + ')'
                            + cond + ' ORDER BY n.created DESC', (*miss, *arg)).fetchall() if miss else []
         ev = set(refs)
+        nbr = set(nbr_refs) - ev
         if newest:
             merged = sorted(list(rows) + list(extra), key=lambda r: -(r['created'] or 0))
         else:
-            merged = [r for r in rows if r['id'] in ev] + list(extra) + [r for r in rows if r['id'] not in ev]
+            merged = (
+                [r for r in rows if r['id'] in ev]
+                + [r for r in extra if r['id'] in ev]
+                + [r for r in rows if r['id'] not in ev]
+                + [r for r in extra if r['id'] in nbr]
+            )
         out = []
         for r in merged[max(0, int(offset)):max(0, int(offset)) + max(1, int(limit))]:
             d = self._row(r)
             if r['id'] in ev:
                 d['concept_evidence'] = True
+            elif r['id'] in nbr:
+                d['related_evidence'] = True
             out.append(d)
         return out
 
@@ -492,6 +513,8 @@ class LocalStore:
                 db.execute("UPDATE notes SET deleted=1, sync_state='delete_pending' WHERE id=?", (n['ref'],))
             else:
                 db.execute('DELETE FROM notes WHERE id=?', (n['ref'],))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='onto_evidence'").fetchone():
+                db.execute('DELETE FROM onto_evidence WHERE ref=?', (n['id'],))
         return 'queued' if n['remote_id'] else 'deleted'
 
     def pending(self, limit: int = None) -> list:
@@ -512,6 +535,8 @@ class LocalStore:
         with self._tx() as db:
             if state == 'purge':
                 db.execute('DELETE FROM notes WHERE id=?', (ref,))
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='onto_evidence'").fetchone():
+                    db.execute('DELETE FROM onto_evidence WHERE ref=?', (LOCAL_PREFIX + ref,))
             elif remote_id:
                 db.execute('UPDATE notes SET sync_state=?, remote_id=?, remote_url=?, sync_error=? WHERE id=?',
                            (state, remote_id, remote_url, error[:300], ref))
@@ -523,6 +548,11 @@ class LocalStore:
         with self._tx() as db:
             n = db.execute("UPDATE notes SET sync_state='pending', remote_id='', remote_url='' WHERE remote_url=? "
                            'AND deleted=0', (remote_url,)).rowcount
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='onto_evidence'").fetchone():
+                gone = [LOCAL_PREFIX + r[0] for r in db.execute(
+                    'SELECT id FROM notes WHERE remote_url=? AND deleted=1', (remote_url,)).fetchall()]
+                if gone:
+                    db.execute('DELETE FROM onto_evidence WHERE ref IN (' + ','.join('?' * len(gone)) + ')', gone)
             db.execute("DELETE FROM notes WHERE remote_url=? AND deleted=1", (remote_url,))
         return n
 
@@ -592,7 +622,8 @@ def fmt_local_hit(n: int, note: dict) -> list:
     head = (f"[{n}] ({kind}) {note.get('title', '')} · saved {when}"
             + (f" · {note['project']}" if note.get('project') else '')
             + (f" · {note['url']}" if note.get('url') else '') + f" · id {note['id']}"
-            + (' · matched: evidence of an approved concept' if note.get('concept_evidence') else ''))
+            + (' · matched: evidence of an approved concept' if note.get('concept_evidence')
+               else ' · matched: evidence of a related concept' if note.get('related_evidence') else ''))
     snip = note.get('snip')
     if snip:
         snippet = ' '.join(str(snip).replace(LocalStore.SNIPPET_OPEN, '«').replace(LocalStore.SNIPPET_CLOSE, '»').split())

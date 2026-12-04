@@ -51,7 +51,9 @@ def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict
                 note = 'NIRINA is not running: notes on this PC only.'
         oc = onto_search.context(store, q)            # approved local concepts named in q (switch: onto_in_search)
         notes = store.search(q, limit, kind=kind, project=project, newest=newest, since=since, until=until,
-                             skip_synced=remote is not None, alternatives=oc['alternatives'], boost=list(oc['evidence']))
+                             skip_synced=remote is not None, alternatives=oc['alternatives'],
+                             boost=list(oc['evidence']),
+                             neighbor_boost=list(oc.get('neighbor_evidence') or ()))
         words = re.findall(r'\w+', q, re.UNICODE)[:12]
         answer = onto_search.merge(answer, [_ui_concept(x, 'local') for x in onto_search.concepts_out(oc['concepts'])],
                                    oc['also'])

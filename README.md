@@ -64,7 +64,7 @@ and again, and good answers stay buried in old transcripts. NiOwl gives agents a
 | Page | A local web page to browse, search, read, add, delete and download notes as `.md` |
 | Topics | "Word of mouth" keyword clouds (global and per topic), notes grouped into topics by k-means, topics named by c-TF-IDF, related notes |
 | Graph | An interactive graph of topics, keywords, technical names (tables, files, functions), notes and ontology concepts |
-| Ontology | Concepts and typed relations proposed by an AI engine from your most talked-about terms, each with note evidence; approve, reject, edit or add by hand; a schema check and an audit log |
+| Ontology | Concepts and typed relations proposed by an AI engine from your most talked-about terms, each with note evidence; approve, reject, edit or add by hand; a schema check and an audit log; offline health check (cycles, domain/range, duplicates, orphans, stale evidence) fed back to the next proposal; offline duplicate / synonym alignment with one-click merge (undoable) and an optional AI oracle for uncertain pairs; offline linking of notes to approved concepts; concept pages, a versioned change log, and SKOS JSON-LD / RDF Turtle export |
 | Settings | Every tunable number (topics, graph, ontology run size, timeouts) in one form, from `params.json` |
 | AI summary | One-click summary of the notes found for a search, with citations, using Claude Code, NIRINA, or your own API key |
 | NIRINA | Optional pairing with a local NIRINA: notes are copied there, and searches also cover NIRINA's saved answers, Knowledge Base and bot memory (if allowed) |
@@ -382,11 +382,11 @@ answer by walking concept → evidence → cited answer instead of keyword match
 | O1 Ontology data model | Done (0.5): concepts, typed relations, evidence links, status (proposed → approved / rejected), provenance, versioned schema, audit log |
 | O2 Extraction | Done (0.5): candidate concepts from topics, keywords and technical names; one question per prompt (CQ-by-CQ style) |
 | O3 Human curation | Done (0.5): approval queue, bulk approve / reject / edit, proposed edges shown dashed in the graph until approved |
-| O4 Neuro-symbolic checks | In progress (next release): OOPS!-style rules (is-a / part-of cycles, orphans, empty definitions, duplicate labels, domain/range violations, stale evidence); errors fed back to the model |
-| O5 Alignment | Duplicates and synonyms by vectors and scores; only uncertain pairs go to an LLM as an oracle, the rest automatic or human |
-| O6 Population | In progress (next release): new notes linked to approved concepts automatically (offline, deterministic) |
+| O4 Neuro-symbolic checks | Done (0.7): OOPS!-style rules (is-a / part-of cycles, orphans, empty definitions, duplicate labels, domain/range violations, stale evidence); errors fed back to the model |
+| O5 Alignment | Done (0.7): duplicates and synonyms by vectors and scores; only uncertain pairs go to an LLM as an oracle (background job, cancellable), the rest automatic or human; merges can be undone |
+| O6 Population | Done (0.7): notes linked to approved concepts offline and deterministically (on demand, or on every save when switched on) |
 | O7 Grounding | In progress (0.6 adds approved concepts, synonyms, evidence, and relations in search): competency questions derived from the approved graph kept as tests; agents answer through the ontology with citations |
-| O8 Publishing | In progress (next release): open export (SKOS JSON-LD, RDF Turtle), concept pages, versioned change log |
+| O8 Publishing | Done (0.7): open export (SKOS JSON-LD, RDF Turtle with PROV-O), concept pages, versioned change log |
 | O9 Evaluation | Small gold sets; precision / recall per stage, LLM-vs-human agreement, answered competency questions |
 
 Research this builds on:

@@ -59,8 +59,10 @@
         <select id="sort" aria-label="Sort"><option value="">Most relevant</option><option value="newest">Newest</option></select>
         <label class="date">From <input id="since" type="date" aria-label="Saved from"></label>
         <label class="date">To <input id="until" type="date" aria-label="Saved until"></label>
-        <span class="count" id="count"></span>
-        <button class="primary ai-run" id="ai-run" type="button" hidden title="Summarize the top results with AI">✦ AI summary</button>
+        <div class="filters-right">
+          <span class="count" id="count"></span>
+          <button class="primary ai-run" id="ai-run" type="button" hidden title="Summarize the top results with AI">✦ AI summary</button>
+        </div>
       </div>
       <section id="ai" class="ai" hidden aria-live="polite" aria-label="AI summary"></section>
       <div class="layout">
@@ -105,10 +107,17 @@
         <button type="button" role="radio" data-status="rejected" aria-checked="false">Rejected</button>
         <button type="button" role="radio" data-status="" aria-checked="false">All</button>
       </div>
-      <div class="row"><button type="button" id="onto-add" class="quiet">Add concept</button>
-        <button type="button" id="onto-propose" class="primary">Propose</button></div>
+      <div class="row wrap onto-tools">
+        <button type="button" id="onto-audit" class="quiet" title="Check hierarchy cycles, schema violations, contradictions, duplicates, and stale references (offline)">Check health</button>
+        <button type="button" id="onto-align" class="quiet" title="Find duplicate or synonymous concepts and merge them (offline; AI oracle optional)">Align</button>
+        <button type="button" id="onto-history" class="quiet" title="View versioned ontology changelog from the hash-chained audit log">History</button>
+        <button type="button" id="onto-export" class="quiet" title="Export approved ontology as SKOS JSON-LD">Export</button>
+        <button type="button" id="onto-add" class="quiet">Add concept</button>
+        <button type="button" id="onto-propose" class="primary">Propose</button>
+      </div>
     </div>
     <div id="onto-run" class="onto-run" aria-live="polite"></div>
+    <section id="onto-audit-box" class="onto-audit" aria-label="Ontology health check" hidden></section>
     <div id="onto-bulk" class="onto-bulk" hidden>
       <span id="onto-selected" class="muted small"></span>
       <button type="button" data-act="approve" class="primary">Approve</button>
@@ -131,6 +140,7 @@
         <button type="button" class="quiet" id="onto-f-cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
     </form>
   </dialog>
+  <dialog id="dlg-onto-detail" class="wide onto-detail-dlg" aria-labelledby="onto-d-title"></dialog>
 
   <dialog id="dlg-new" aria-labelledby="new-title">
     <form id="new-form" method="dialog">

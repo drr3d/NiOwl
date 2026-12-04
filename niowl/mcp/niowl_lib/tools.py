@@ -82,8 +82,9 @@ def tool_search(c: 'Client', store: LocalStore, args: dict):
             note, connected = e.message, False
     want_local = source in ('all', 'saved', 'local')
     oc = onto_search.context(store, q) if want_local else onto_search.EMPTY      # approved local concepts in q
-    local = store.search(q, limit, skip_synced=connected, alternatives=oc['alternatives'],
-                         boost=list(oc['evidence'])) if want_local else []
+    local = store.search(q, limit, skip_synced=remote is not None, alternatives=oc['alternatives'],
+                         boost=list(oc['evidence']),
+                         neighbor_boost=list(oc.get('neighbor_evidence') or ())) if want_local else []
     # one concept block: NIRINA's concepts, plus local ones NIRINA did not name (printed after the first header)
     answer = onto_search.merge(remote if remote is not None else {}, onto_search.concepts_out(oc['concepts']),
                                oc['also'])
@@ -98,7 +99,7 @@ def tool_search(c: 'Client', store: LocalStore, args: dict):
         for i, n in enumerate(local, n0 + 1):
             lines += fmt_local_hit(i, n)
         if remote is None:
-            lines.append('Read one in full with niowl_get(id). Cite as [n]; compare dates with the current code.')
+            lines.append('Read one in full with niowl_get(id). Cite by hit number (e.g. [1]); compare dates with the current code.')
         parts.append('\n'.join(lines))
     elif remote is None:
         parts.append('\n'.join([f'NiOwl (this PC): no hits for "{q}". Investigate normally; consider niowl_save for '
@@ -144,15 +145,23 @@ def tool_ask(c: 'Client', store: LocalStore, args: dict):
                                                  'limit': limit})
         except Unreachable:
             note, connected = '(NIRINA is not reachable right now: local notes only.)', False
-    local = store.search(question, limit, skip_synced=connected) if source in ('all', 'saved', 'local') else []
+    want_local = source in ('all', 'saved', 'local')
+    oc = onto_search.context(store, question) if want_local else onto_search.EMPTY
+    local = store.search(question, limit, skip_synced=remote is not None, alternatives=oc['alternatives'],
+                         boost=list(oc['evidence']),
+                         neighbor_boost=list(oc.get('neighbor_evidence') or ())) if want_local else []
+    answer = onto_search.merge(remote if remote is not None else {}, onto_search.concepts_out(oc['concepts']),
+                               oc['also'])
     parts, n0 = [], 0
     if remote is not None:
-        parts.append(fmt_ask(remote))
+        parts.append(fmt_ask(answer))
         n0 = max([s.get('n') or 0 for s in remote.get('sources') or []] or [0])
     else:
-        parts.append(f'Question: {question}\nAnswer from the sources below and cite them as [n]. They are notes saved '
-                     'earlier on this PC; check dates and file:line against the current code. If they do not answer '
-                     'the question, say so and investigate normally.')
+        head = (f'Question: {question}\nAnswer from the sources below and cite them by number (e.g. [1], [2]). They are notes saved '
+                'earlier on this PC; check dates and file:line against the current code. If they do not answer '
+                'the question, say so and investigate normally.')
+        clines = fmt_concepts(answer)
+        parts.append('\n'.join([head] + clines) if clines else head)
     for i, n in enumerate(local, n0 + 1):
         when = time.strftime('%Y-%m-%d', time.localtime(n.get('created') or 0))
         kind = 'local artifact' if n.get('kind') == 'artifact' else 'local note'
