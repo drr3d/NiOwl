@@ -38,7 +38,7 @@ and Knowledge Base as well.
 - [Update and uninstall](#update-and-uninstall)
 - [Troubleshooting](#troubleshooting)
 - [Repository layout](#repository-layout)
-- [Roadmap: NiOwl as an ontology for LLMs](#roadmap-niowl-as-an-ontology-for-llms)
+- [Research](#research)
 - [License](#license)
 
 ## Why NiOwl
@@ -370,24 +370,7 @@ install.ps1 / install.sh          thin wrappers that find Python and run install
 installer/niowl_install.py        install / uninstall / update / status / pair
 ```
 
-## Roadmap: NiOwl as an ontology for LLMs
-
-NiOwl is growing from a search engine into an **ontology for LLMs**: a small, versioned structure of concepts and typed
-relations built from your notes, proposed by models and approved by people, with provenance for every fact. Agents then
-answer by walking concept → evidence → cited answer instead of keyword matching.
-
-| Stage | Content |
-|---|---|
-| O0 Plugin parity | Done (0.4; 0.4.1 adds the mascot): topics, word of mouth, clustering, graph, related notes, AI summary |
-| O1 Ontology data model | Done (0.5): concepts, typed relations, evidence links, status (proposed → approved / rejected), provenance, versioned schema, audit log |
-| O2 Extraction | Done (0.5): candidate concepts from topics, keywords and technical names; one question per prompt (CQ-by-CQ style) |
-| O3 Human curation | Done (0.5): approval queue, bulk approve / reject / edit, proposed edges shown dashed in the graph until approved |
-| O4 Neuro-symbolic checks | Done (0.7): OOPS!-style rules (is-a / part-of cycles, orphans, empty definitions, duplicate labels, domain/range violations, stale evidence); errors fed back to the model |
-| O5 Alignment | Done (0.7): duplicates and synonyms by vectors and scores; only uncertain pairs go to an LLM as an oracle (background job, cancellable), the rest automatic or human; merges can be undone |
-| O6 Population | Done (0.7): notes linked to approved concepts offline and deterministically (on demand, or on every save when switched on) |
-| O7 Grounding | In progress (0.6 adds approved concepts, synonyms, evidence, and relations in search): competency questions derived from the approved graph kept as tests; agents answer through the ontology with citations |
-| O8 Publishing | Done (0.7): open export (SKOS JSON-LD, RDF Turtle with PROV-O), concept pages, versioned change log |
-| O9 Evaluation | Small gold sets; precision / recall per stage, LLM-vs-human agreement, answered competency questions |
+## Research
 
 Research this builds on:
 
