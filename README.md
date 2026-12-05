@@ -190,10 +190,11 @@ to verify it. Never put secrets in a note; secret-looking values are replaced wi
 - **Topics**: a keyword cloud for all notes and per topic, zoom 8 / 16 / 32 words, click a word to search.
 - **Graph**: topic, keyword, technical-name and note nodes; pan, zoom, drag, legend toggles, find, a node card and
   "Read note".
-- **Ontology**: "Propose" asks an AI engine (Claude Code CLI or your own API key) about the most talked-about terms,
-  one question per term with numbered note excerpts as evidence, then about pairs of concepts that share notes. Review
-  the proposals (approve, reject, edit, add by hand, in bulk), open the evidence notes, cancel a run, and let skipped
-  terms be judged again. A relation counts only when both concepts are approved and the schema allows it.
+- **Ontology**: "Propose" asks an AI engine (Claude Code CLI or your own API key) about the most talked-about terms
+  in grouped batches with numbered note excerpts as evidence (falling back to smaller groups or one-by-one on errors or
+  timeouts), then about pairs of concepts that share notes. Review the proposals (approve, reject, edit, add by hand,
+  in bulk), open the evidence notes, cancel a run, and let skipped terms be judged again. A relation counts only when
+  both concepts are approved and the schema allows it.
 - **Settings** (⚙): AI summary engines and API keys, and every tunable number in groups (Topics, Graph, Ontology, AI
   summary, Notes and sync, Agent tools and hooks, Page and connection), each with help, default, range and a reset button. An empty field means the default.
 - **Sync now** when paired with NIRINA.
@@ -294,7 +295,7 @@ python niowl/mcp/niowl_mcp.py forget            # drop the token (synced notes b
 | `ui.json` | The per-user key of the local page |
 | `ai.json` / `ai_key.json` | AI summary settings / API keys per profile (`ai_key.json` is user-only) |
 | `view.json` | Your values for the numbers in Settings (only the ones that differ from `params.json`), including the AI summary limits |
-| `onto_audit.jsonl` / `onto_last.json` | Ontology audit log (hash chain) / summary of the last proposal run |
+| `onto_audit.jsonl` / `onto_last.json` / `onto_oracle_last.json` | Ontology audit log (hash chain) / summary of the last proposal run / last alignment oracle run |
 
 All of them are in `%LOCALAPPDATA%\NiOwl\` on Windows and `~/.config/niowl/` elsewhere (override with `NIOWL_CONFIG`
 / `NIOWL_DB`).
@@ -353,8 +354,9 @@ niowl/                            the plugin (one source for every host)
   hooks/hooks.json                SessionStart (on) + Stop "suggest saving" (off unless opted in)
   mcp/niowl_mcp.py                entry point (MCP server, local page server, pairing CLI, hooks); standard library only
   mcp/niowl_lib/                  the code, one module per area: config, client, fmt, store, params, topics,
-                                  page / page_api / page_server, ai_config / ai_engines / ai_jobs, onto / onto_jobs,
-                                  tools, server, hooks, cli
+                                  page / page_api / page_server, ai_config / ai_engines / ai_jobs,
+                                  onto / onto_run / onto_search / onto_audit / onto_align / onto_populate /
+                                  onto_export / onto_view / onto_jobs, tools, server, hooks, cli
   mcp/niowl_stopwords.txt         stop words for keywords and topics (English + Indonesian)
   params.json                     every tunable number (default, min, max, label, group, help); the Settings form source
   prompt.json                     AI summary prompt text

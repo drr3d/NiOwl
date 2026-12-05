@@ -695,8 +695,13 @@ def judge_relation(a: dict, b: dict, ev: list, llm, p: dict, *, feedback: str = 
     return shape_relation(a, b, v, s)
 
 
+NO_RELATION = 'none'
+
+
 def shape_relation(a: dict, b: dict, v: dict, s: dict):
     rtype = str(v.get('relation') or '').strip().lower()
+    if rtype == NO_RELATION:
+        return {'type': NO_RELATION}
     if rtype not in [r['id'] for r in s['relations']]:
         return None
     back = str(v.get('direction') or '').upper().startswith('B')

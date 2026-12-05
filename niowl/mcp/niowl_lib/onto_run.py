@@ -15,7 +15,7 @@ import json
 import re
 import time
 
-from .onto import (APPROVED, Cancelled, OntoError, REJECTED, _classes_text, _evidence_text, _pair_values, norm,
+from .onto import (APPROVED, Cancelled, NO_RELATION, OntoError, REJECTED, _classes_text, _evidence_text, _pair_values, norm,
                    _relations_text, add_concept, add_relation, candidates, docs_for_label, evidence_from_note, fill,
                    judge_concept, judge_relation, listing, prompts, schema, shape_concept, shape_relation, skip_term,
                    used_labels)
@@ -64,12 +64,17 @@ def read_json_list(text: str):
             except ValueError:
                 continue
             if isinstance(v, list):
-                return [x for x in v if isinstance(x, dict)]
+                dicts = [x for x in v if isinstance(x, dict)]
+                if dicts:
+                    return dicts
+                continue
             if isinstance(v, dict):
                 for k in ('items', 'results', 'answers', 'hasil'):
                     if isinstance(v.get(k), list):
-                        return [x for x in v[k] if isinstance(x, dict)]
-            break
+                        dicts = [x for x in v[k] if isinstance(x, dict)]
+                        if dicts:
+                            return dicts
+            continue
     found, i, tries = [], 0, 0
     while i < len(t) and tries < 320:
         j = t.find('{', i)
@@ -298,6 +303,9 @@ def run(store, model: dict, *, search, llm, engine: str = '', job_id: str = '', 
         def store_relation(x, r, size):
             shared, a, b, together = x
             if r is None:
+                out['errors'] += 1
+                return
+            if r.get('type') == NO_RELATION:
                 return
             try:
                 item = add_relation(store, source=r['source'], target=r['target'], rtype=r['type'], score=float(shared),
