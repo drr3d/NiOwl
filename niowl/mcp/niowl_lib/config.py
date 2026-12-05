@@ -93,9 +93,9 @@ def resolve_url(client: str, url: str = '') -> str:
 
 
 def project_name() -> str:
-    for env in ('CLAUDE_PROJECT_DIR', 'NIOWL_PROJECT'):
+    for env in ('CLAUDE_PROJECT_DIR', 'ANTIGRAVITY_WORKSPACE', 'NIOWL_PROJECT'):
         if os.environ.get(env):
-            return Path(os.environ[env]).name[:120] if env == 'CLAUDE_PROJECT_DIR' else os.environ[env][:120]
+            return Path(os.environ[env]).name[:120] if env in ('CLAUDE_PROJECT_DIR', 'ANTIGRAVITY_WORKSPACE') else os.environ[env][:120]
     try:
         return Path.cwd().name[:120]
     except OSError:

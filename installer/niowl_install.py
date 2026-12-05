@@ -16,10 +16,11 @@ What it touches:
   plugin or in an agent config) and are removed only by ``niowl_mcp.py forget``.
 - claude: nothing outside the NiOwl home. Claude Code installs the plugin itself from the printed commands
   (``/plugin marketplace add <niowl-home>/plugin`` then ``/plugin install niowl@niowl``).
-- agy (CLI path only, ``~/.gemini/config/``): one junction (Windows, no admin) or symlink per skill in
-  ``skills/``, and a ``niowl`` entry merged into ``mcp_config.json`` (backup first, other entries untouched, UTF-8
-  without BOM). It refuses to replace a real folder or a link / entry that is not its own (``--force`` allows replacing
-  a foreign link or entry, never a real folder). NIRINA's agy writer profile homes are never touched.
+- agy (Antigravity CLI native plugin in ``~/.gemini/config/plugins/niowl/``): a self-contained plugin folder with
+  ``plugin.json``, ``mcp_config.json`` (``--client agy``), ``hooks.json`` (``SessionStart`` + ``Stop``),
+  ``rules/AGENTS.md``, ``skills/``, ``mcp/``, and ``ui/``. Refuses to overwrite a foreign folder or link (even with
+  ``--force``). Upgrading from an older skill-link + global ``mcp_config.json`` install cleans up the old links and
+  entry automatically. NIRINA's agy writer profile homes are never touched.
 """
 import json
 import os
@@ -178,6 +179,14 @@ class Installer:
     def agy_config(self) -> Path:
         return self.user_home / '.gemini' / 'config'
 
+    @property
+    def agy_plugin_dir(self) -> Path:
+        return self.agy_config / 'plugins' / 'niowl'
+
+    @property
+    def agy_mcp_script(self) -> Path:
+        return self.agy_plugin_dir / 'mcp' / 'niowl_mcp.py'
+
     # ------------------------------------------------------------------ manifest
     def manifest(self) -> dict:
         try:
@@ -215,15 +224,15 @@ class Installer:
                              'PowerShell. Use --niowl-home without spaces if the SessionStart line does not appear.')
         return '"' + p + '"'
 
-    def _hook_command(self, sub: str, client: str) -> str:
-        self.niowl_home.mkdir(parents=True, exist_ok=True)
+    def _hook_command(self, sub: str, client: str, base_dir: Path = None, tail: str = '/plugin/niowl/mcp/niowl_mcp.py') -> str:
+        base_dir = base_dir or self.niowl_home
+        base_dir.mkdir(parents=True, exist_ok=True)
         py = self.shell_arg(self.python)
         if os.name == 'nt':
-            # The script does not exist yet on a first install: the short form is taken from the NiOwl home (which
-            # exists) and the safe ASCII tail is added.
-            tail = '/plugin/niowl/mcp/niowl_mcp.py'
-            home = str(self.niowl_home).replace('\\', '/')
-            short = short_path(str(self.niowl_home)).replace('\\', '/')
+            # The script may not exist yet on a first install: take the 8.3 short form from the existing parent folder
+            # and append the safe ASCII tail.
+            home = str(base_dir).replace('\\', '/')
+            short = short_path(str(base_dir)).replace('\\', '/')
             if SAFE_ARG.fullmatch(home + tail):
                 script = home + tail
             elif short and SAFE_ARG.fullmatch(short + tail):
@@ -231,7 +240,7 @@ class Installer:
             else:
                 script = self.shell_arg(home + tail)
         else:
-            script = self.shell_arg(str(self.mcp_script))
+            script = self.shell_arg(str(base_dir) + tail)
         return f'{py} -I -B {script} hook {sub} --client {client}'
 
     def copy_plugin(self) -> bool:
@@ -330,7 +339,7 @@ class Installer:
 
     # ------------------------------------------------------------------ agy
     def _agy_entry(self) -> dict:
-        return {'command': self.python, 'args': ['-I', '-B', str(self.mcp_script), '--client', 'agy'], 'env': {}}
+        return {'command': self.python, 'args': ['-I', '-B', str(self.agy_mcp_script), '--client', 'agy'], 'env': {}}
 
     @staticmethod
     def _ours(entry, recorded) -> bool:
@@ -338,131 +347,81 @@ class Installer:
         overwritten (without --force) and not removed."""
         return isinstance(entry, dict) and recorded is not None and entry == recorded
 
-    def _preflight_agy(self, rec: dict) -> list:
-        """Every check before anything changes: agy home, plugin folder, each skill link, mcp_config.json (valid JSON
-        object, no foreign "niowl" entry). Returns the link plan [(link, target, action, old_target)]."""
+    def _preflight_agy(self, rec: dict) -> None:
+        """Every check before anything changes: agy home and target plugin directory."""
         gemini = self.user_home / '.gemini'
         if not gemini.is_dir() and not self.force:
             raise InstallError(f'Antigravity home not found ({gemini}). Install and start agy once, or use --force.')
-        if self.plugin_dir.exists() and (is_link(self.plugin_dir) or not (self.plugin_dir / MARKER).is_file()):
-            raise InstallError(f'{self.plugin_dir} exists but was not created by this installer; move it away first.')
-        plan = []
-        for name in SKILLS:
-            link, target = self.agy_config / 'skills' / name, self.plugin_dir / 'niowl' / 'skills' / name
-            if is_link(link):
-                if same_path(link_target(link), target):
-                    plan.append((link, target, 'keep', None))
-                    continue
-                if not self.force:
-                    raise InstallError(f'{link} is a link to {link_target(link)} (not ours). Use --force to replace it. '
-                                       'Nothing was changed.')
-                plan.append((link, target, 'replace', link_target(link)))
-            elif link.exists():
-                raise InstallError(f'{link} is a real folder or file; move it away first (never deleted). Nothing was '
-                                   'changed.')
-            else:
-                plan.append((link, target, 'create', None))
-        path = self.agy_config / 'mcp_config.json'
-        if path.exists():
-            data, _raw = read_json(path)
-            if not isinstance(data, dict):
-                raise InstallError(f'{path} does not hold a JSON object; nothing was changed.')
-            servers = data.get('mcpServers', {})
-            if servers is not None and not isinstance(servers, dict):
-                raise InstallError(f'"mcpServers" in {path} is not an object; nothing was changed.')
-            cur = (servers or {}).get('niowl')
+        src_plugin = self.source / 'niowl'
+        if not (src_plugin / '.claude-plugin' / 'plugin.json').is_file():
+            raise InstallError(f'Plugin sources not found in {self.source}.')
+        if self.agy_plugin_dir.exists() and (is_link(self.agy_plugin_dir) or not (self.agy_plugin_dir / MARKER).is_file()):
+            raise InstallError(f'{self.agy_plugin_dir} exists but was not created by this installer; move it away first.')
+        global_mcp = self.agy_config / 'mcp_config.json'
+        if global_mcp.exists():
+            try:
+                data, _raw = read_json(global_mcp)
+                cur = (data.get('mcpServers') or {}).get('niowl') if isinstance(data, dict) else None
+            except InstallError:
+                cur = None
             prev = (rec.get('mcp') or {}).get('entry')
-            if cur is not None and cur != self._agy_entry() and not self._ours(cur, prev) and not self.force:
-                raise InstallError(f'{path} already has an MCP server named "niowl" that this installer did not write '
-                                   '(or that was edited after install). Use --force to replace it. Nothing was changed.')
-        return plan
+            if cur is not None and not self._ours(cur, prev):
+                self.warnings.append(f'{global_mcp} already defines an MCP server named "niowl"; remove it if you '
+                                     'want only the native plugin server.')
 
-    def install_agy(self, m: dict) -> None:
-        gemini = self.user_home / '.gemini'
-        rec = m['installed'].get('agy') or {'skills': [], 'mcp': {}}
-        plan = self._preflight_agy(rec)
-        if (gemini / 'antigravity-cli').is_dir() and not self.agy_config.is_dir():
-            self.say(f'Note: only the old agy folder {gemini / "antigravity-cli"} exists; agy moves it to '
-                     f'{self.agy_config} on its first start. Installing into the new folder.')
-        self.copy_plugin()
-        skills_dir = self.agy_config / 'skills'
-        skills_dir.mkdir(parents=True, exist_ok=True)
-        created = []                                   # (link, old target or None) for the rollback
-        try:
-            for link, target, action, old_target in plan:
-                if action == 'keep':
-                    continue
-                if action == 'replace':
-                    remove_link(link)
-                make_link(link, target)
-                created.append((link, old_target))
-            rec['mcp'] = self._merge_mcp(rec.get('mcp') or {})
-        except BaseException:
-            for link, old_target in reversed(created):       # put everything back as it was
-                try:
-                    remove_link(link)
-                    if old_target:
-                        make_link(link, Path(old_target))
-                except (OSError, InstallError):
-                    pass
-            raise
-        rec['skills'] = [{'link': str(link), 'target': str(target)} for link, target, _a, _o in plan]
-        rec['time'] = time.time()
-        m['installed']['agy'] = rec
-        self.say(f'Antigravity CLI: {len(plan)} skills linked in {skills_dir}, MCP server "niowl" in '
-                 f'{self.agy_config / "mcp_config.json"}.')
-        self.say('Restart agy. NiOwl works right away: notes are kept on this PC. Optional, when NIRINA runs on this PC: '
-                 'ask agy to run niowl_status (or run this installer with "pair agy") and approve the code in NIRINA '
-                 'Konsol; local notes are then copied to NIRINA.')
+    def _copy_agy_plugin(self) -> tuple:
+        """Build a native Antigravity plugin in ~/.gemini/config/plugins/niowl. Returns (changed, version)."""
+        src_plugin = self.source / 'niowl'
+        plugins_root = self.agy_plugin_dir.parent
+        plugins_root.mkdir(parents=True, exist_ok=True)
+        new = plugins_root / 'niowl.niowl-new'
+        if new.exists():
+            if is_link(new):
+                raise InstallError(f'{new} is a link; remove it by hand.')
+            shutil.rmtree(new)
 
-    def _merge_mcp(self, prev: dict) -> dict:
-        path = self.agy_config / 'mcp_config.json'
-        entry = self._agy_entry()
-        info = {**prev, 'path': str(path), 'entry': entry, 'created_file': prev.get('created_file', False),
-                'backups': list(prev.get('backups') or [])}
-        if path.exists():
-            data, raw = read_json(path)
-            if not isinstance(data, dict):
-                raise InstallError(f'{path} does not hold a JSON object; not changed.')
+        def _ignore(folder, names):
+            drop = {n for n in names if n == '__pycache__' or n.endswith('.pyc')}
+            if Path(folder) == src_plugin:
+                drop |= {'.claude-plugin', '.mcp.json', 'hooks'}
+            return drop
+
+        shutil.copytree(src_plugin, new, ignore=_ignore)
+        src_meta = json.loads((src_plugin / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
+        meta = {k: src_meta[k] for k in ('name', 'version', 'description', 'author', 'homepage', 'repository')
+                if k in src_meta}
+        meta.setdefault('name', 'niowl')
+        if (new / 'ui' / 'niowl_ikon.png').is_file():
+            meta['logo'] = 'ui/niowl_ikon.png'
+        write_json(new / 'plugin.json', meta)
+        write_json(new / 'mcp_config.json', {'mcpServers': {'niowl': self._agy_entry()}})
+        hooks = {'niowl': {
+            'SessionStart': [{'type': 'command',
+                              'command': self._hook_command('session-start', 'agy', plugins_root, '/niowl/mcp/niowl_mcp.py'),
+                              'timeout': 10}],
+            'Stop': [{'type': 'command',
+                      'command': self._hook_command('stop', 'agy', plugins_root, '/niowl/mcp/niowl_mcp.py'),
+                      'timeout': 10}],
+        }}
+        write_json(new / 'hooks.json', hooks)
+        changed = not self.agy_plugin_dir.exists() or _tree_digest(new, skip={MARKER}) != _tree_digest(
+            self.agy_plugin_dir, skip={MARKER})
+        version = str(meta.get('version') or '0.0.0')
+        (new / MARKER).write_text(json.dumps({'source': str(self.source), 'python': self.python, 'target': 'agy',
+                                              'version': version, 'time': time.time()}), encoding='utf-8')
+        if self.agy_plugin_dir.exists():
+            old = plugins_root / 'niowl.niowl-old'
+            if old.exists() and not is_link(old):
+                shutil.rmtree(old)
+            os.replace(self.agy_plugin_dir, old)
+            os.replace(new, self.agy_plugin_dir)
+            shutil.rmtree(old)
         else:
-            data, raw = {}, None
-            info['created_file'] = True
-        servers = data.get('mcpServers')
-        if servers is None:
-            servers = {}
-        if not isinstance(servers, dict):
-            raise InstallError(f'"mcpServers" in {path} is not an object; not changed.')
-        cur = servers.get('niowl')
-        if cur == entry:
-            return info                                   # idempotent: nothing to write, no new backup
-        if cur is not None and not self._ours(cur, prev.get('entry')):
-            self.say(f'Warning: the "niowl" entry in {path} was not written by this installer (or was edited); '
-                     'replaced because of --force, and put back on uninstall.')
-            if not self.force:
-                raise InstallError(f'{path} already has an MCP server named "niowl" that this installer did not '
-                                   'write. Use --force to replace it.')
-            info['replaced_entry'] = cur                  # --force: put back on uninstall
-        if raw is not None:
-            backup = path.with_name(f'{path.name}.niowl-backup-{time.strftime("%Y%m%d%H%M%S")}')
-            n = 1
-            while backup.exists():
-                backup = path.with_name(f'{path.name}.niowl-backup-{time.strftime("%Y%m%d%H%M%S")}-{n}')
-                n += 1
-            backup.write_bytes(raw)
-            info['backups'].append(str(backup))
-            if 'original_backup' not in prev:
-                info['original_backup'] = str(backup)
-            else:
-                info['original_backup'] = prev['original_backup']
-        elif prev.get('original_backup'):
-            info['original_backup'] = prev['original_backup']
-        servers['niowl'] = entry
-        data['mcpServers'] = servers
-        write_json(path, data)
-        return info
+            os.replace(new, self.agy_plugin_dir)
+        return changed, version
 
-    def uninstall_agy(self, m: dict) -> None:
-        rec = m['installed'].get('agy') or {}
+    def _cleanup_legacy_agy(self, rec: dict) -> int:
+        """Remove legacy skill links and global mcp_config.json entry created by older installer versions."""
         removed = 0
         for item in rec.get('skills') or []:
             link = Path(item['link'])
@@ -474,8 +433,45 @@ class Installer:
         info = rec.get('mcp') or {}
         if info.get('path'):
             self._unmerge_mcp(info)
+        return removed
+
+    def install_agy(self, m: dict) -> None:
+        gemini = self.user_home / '.gemini'
+        rec = m['installed'].get('agy') or {}
+        self._preflight_agy(rec)
+        if (gemini / 'antigravity-cli').is_dir() and not self.agy_config.is_dir():
+            self.say(f'Note: only the old agy folder {gemini / "antigravity-cli"} exists; agy moves it to '
+                     f'{self.agy_config} on its first start. Installing into the new folder.')
+        changed, version = self._copy_agy_plugin()
+        if rec.get('skills') or (rec.get('mcp') or {}).get('path'):
+            self._cleanup_legacy_agy(rec)
+        m['installed']['agy'] = {'plugin_dir': str(self.agy_plugin_dir), 'version': version, 'time': time.time()}
+        self.say(('Updated' if changed else 'Up to date') + f': NiOwl plugin {version} for Antigravity in '
+                 f'{self.agy_plugin_dir} (MCP server, {len(SKILLS)} skills, hooks, rules).')
+        for w in dict.fromkeys(self.warnings):
+            self.say('Warning: ' + w)
+        self.say('Restart agy. NiOwl works right away: notes are kept on this PC. Optional, when NIRINA runs on this PC: '
+                 'ask agy to run niowl_status (or run this installer with "pair agy") and approve the code in NIRINA '
+                 'Konsol; local notes are then copied to NIRINA.')
+
+    def uninstall_agy(self, m: dict) -> None:
+        rec = m['installed'].get('agy') or {}
+        removed_plugin = False
+        pdir = Path(rec['plugin_dir']) if rec.get('plugin_dir') else self.agy_plugin_dir
+        if pdir.exists():
+            if is_link(pdir) or not (pdir / MARKER).is_file():
+                self.say(f'Left {pdir} in place: it was not created by this installer.')
+            else:
+                shutil.rmtree(pdir)
+                removed_plugin = True
+        removed_legacy = self._cleanup_legacy_agy(rec)
         m['installed'].pop('agy', None)
-        self.say(f'Antigravity CLI: removed {removed} skill links and the "niowl" MCP entry (when it was ours).')
+        if removed_plugin:
+            self.say(f'Antigravity: removed plugin {pdir}.')
+        elif removed_legacy or (rec.get('mcp') or {}).get('path'):
+            self.say(f'Antigravity: removed {removed_legacy} legacy skill links and the "niowl" MCP entry (when it was ours).')
+        else:
+            self.say('Antigravity: removed the NiOwl plugin record.')
 
     def _unmerge_mcp(self, info: dict) -> None:
         path = Path(info['path'])
@@ -530,11 +526,13 @@ class Installer:
                     self.save_manifest(m)
                 else:
                     self.say(f'{t}: not installed by this installer.')
-            if not m['installed']:
+            agy_rec = m['installed'].get('agy') or {}
+            if 'claude' not in m['installed'] and not agy_rec.get('skills') and self.plugin_dir.exists():
                 self.remove_plugin_copy()
+                self.say(f'Removed {self.plugin_dir}.')
+            if not m['installed']:
                 self.save_manifest(m)
-                self.say(f'Removed {self.plugin_dir}. Tokens (if any) stay in the NiOwl token file until you run '
-                         '"niowl_mcp.py forget".')
+                self.say('Tokens (if any) stay in the NiOwl token file until you run "niowl_mcp.py forget".')
         finally:
             self.flush()
 
@@ -554,14 +552,16 @@ class Installer:
         m = self.manifest()
         self.out(f'NiOwl home: {self.niowl_home}')
         self.out(f'Plugin copy: {self.plugin_dir if (self.plugin_dir / MARKER).is_file() else "not installed"}')
+        self.out(f'Antigravity plugin: {self.agy_plugin_dir if (self.agy_plugin_dir / MARKER).is_file() else "not installed"}')
         for t in TARGETS:
             self.out(f'{t}: ' + ('installed' if t in m['installed'] else 'not installed'))
 
     def pair(self, target: str, url: str = '', kb: bool = False) -> int:
-        if not self.mcp_script.is_file():
+        script = self.agy_mcp_script if target == 'agy' and self.agy_mcp_script.is_file() else self.mcp_script
+        if not script.is_file():
             raise InstallError('Install first (install claude / install agy).')
         client = {'claude': 'claude-code', 'agy': 'agy'}.get(target, 'claude-code')
-        cmd = [self.python, '-I', '-B', str(self.mcp_script), 'pair', '--client', client]
+        cmd = [self.python, '-I', '-B', str(script), 'pair', '--client', client]
         if url:
             cmd += ['--url', url]
         if kb:

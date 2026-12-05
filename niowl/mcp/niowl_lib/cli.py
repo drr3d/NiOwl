@@ -25,7 +25,7 @@ Also a small CLI for the installer and the hooks:
     niowl_mcp.py sync [--client C] [--url URL]                  copy local notes to the paired NIRINA now
     niowl_mcp.py ui [--port N] [--no-browser]                    the NiOwl page on this PC (no NIRINA needed)
     niowl_mcp.py forget [--client C] [--url URL]
-    niowl_mcp.py hook session-start|stop [--client C]           Claude Code hooks (stdin = hook JSON)
+    niowl_mcp.py hook session-start|stop [--client C]           Agent lifecycle hooks (stdin = hook JSON)
 
 Environment: NIOWL_URL (plugin API address), NIOWL_CONFIG (token file), NIOWL_DB (local store, default niowl.db next
 to the token file), NIOWL_SUGGEST_SAVE=1 (Stop hook opt-in).
@@ -44,7 +44,7 @@ from .params import param
 from .page_server import ui_serve
 from .tools import run_tool
 from .server import serve
-from .hooks import hook_session_start, hook_stop
+from .hooks import hook_session_start, hook_session_start_agy, hook_stop
 
 # ---------------------------------------------------------------------------------------------- CLI
 def _args(argv):
@@ -161,11 +161,14 @@ def main(argv=None) -> int:
               + (f'; {n} notes are local-only again' if n else ''))
         return 0
     if o['cmd'] == 'hook':
-        if os.environ.get('NIOWL_IN_SUMMARY'):        # the page's own Claude Code summary run: stay quiet
+        is_agy = o['client'] == 'agy'
+        if os.environ.get('NIOWL_IN_SUMMARY'):        # the page's own summary run: stay quiet
+            if is_agy:
+                print('{}')
             return 0
         try:
             if o['sub'] == 'session-start':
-                print(hook_session_start(c))
+                print(hook_session_start_agy(c) if is_agy else hook_session_start(c))
             elif o['sub'] == 'stop':                  # only the Stop hook reads its input
                 try:
                     raw = sys.stdin.buffer.read() if not sys.stdin.isatty() else b''
@@ -173,11 +176,15 @@ def main(argv=None) -> int:
                 except (ValueError, OSError, AttributeError):
                     payload = {}
                 payload = payload if isinstance(payload, dict) else {}
-                out = hook_stop(payload, load_config()['settings'], config_path().with_name('suggested.json'))
+                out = hook_stop(payload, load_config()['settings'], config_path().with_name('suggested.json'),
+                                client=o['client'])
                 if out:
                     print(out)
+            elif is_agy:
+                print('{}')
         except Exception:
-            pass                                      # a hook never breaks the session
+            if is_agy:
+                print('{}')
         return 0
     print(__doc__)
     return 2

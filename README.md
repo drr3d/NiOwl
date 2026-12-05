@@ -153,9 +153,15 @@ Use it when `python` resolves to Python 3.8+; otherwise use the installer, which
 powershell -ExecutionPolicy Bypass -File install.ps1 agy
 ```
 
-This links the skills into `~/.gemini/config/skills/` (junctions on Windows, no admin rights; symlinks elsewhere)
-and merges one MCP server entry, `niowl`, into `~/.gemini/config/mcp_config.json`. A backup is written first, other
-entries are never changed, and the file stays UTF-8 without BOM. Restart agy afterwards.
+```sh
+sh install.sh agy
+```
+
+This installs a native Antigravity plugin into `~/.gemini/config/plugins/niowl/` containing the plugin manifest
+(`plugin.json` with icon), the `niowl` MCP server (`mcp_config.json`, `--client agy`), all 5 skills (`skills/`),
+always-on NiOwl rules (`rules/AGENTS.md`), and both lifecycle hooks (`hooks.json`: `SessionStart` + opt-in `Stop`).
+Global `~/.gemini/config/mcp_config.json` is left untouched (upgrading from an older skill-link install cleans up the
+old links and entry automatically). Restart `agy` afterwards, or check with `agy plugin list`.
 
 ### Several Claude Code accounts on one PC
 
@@ -330,8 +336,8 @@ powershell -ExecutionPolicy Bypass -File install.ps1 uninstall claude    # then:
 powershell -ExecutionPolicy Bypass -File install.ps1 status
 ```
 
-Uninstall removes exactly what install made (skill links, the `niowl` MCP entry, the plugin copy). Your notes stay in
-`niowl.db` until you delete them.
+Uninstall removes exactly what install made (the native Antigravity plugin folder, the Claude plugin copy, and any
+legacy skill links or MCP entry). Your notes stay in `niowl.db` until you delete them.
 
 ## Troubleshooting
 
@@ -364,6 +370,7 @@ niowl/                            the plugin (one source for every host)
   ai_providers.json               Anthropic API address and the API key quick-fill presets
   prompt_ontologi.json            ontology prompts (concept judge, relation judge)
   ontologi_skema.json             ontology schema: classes and typed relations with domain / range
+  rules/AGENTS.md                 always-on NiOwl usage rules (bundled in the native Antigravity plugin)
   skills/                         niowl, niowl-search, niowl-save, niowl-ask, niowl-page (SKILL.md each)
   ui/                             the local page (index.html, app.js, views.js, onto.js, settings.js, niowl.css, logo
                                   PNGs; no build step)

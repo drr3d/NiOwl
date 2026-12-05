@@ -1,7 +1,7 @@
 # NiOwl plugin installer for Windows (PowerShell 5.1+). No admin rights needed: skills are linked with junctions.
 #
 #   install.ps1 claude              prepare the Claude Code plugin (then /plugin marketplace add + /plugin install)
-#   install.ps1 agy                 Antigravity CLI: skills in ~/.gemini/config/skills + MCP entry in mcp_config.json
+#   install.ps1 agy                 Antigravity CLI: native plugin in ~/.gemini/config/plugins/niowl (MCP, skills, hooks, rules)
 #   install.ps1 all
 #   install.ps1 uninstall agy       (also: -Uninstall agy)   undo exactly what install did
 #   install.ps1 update              (also: -Update)          refresh the installed copy

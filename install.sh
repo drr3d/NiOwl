@@ -2,7 +2,7 @@
 # NiOwl plugin installer for macOS / Linux (and Git Bash). Skills are linked with symlinks.
 #
 #   sh install.sh claude              prepare the Claude Code plugin (then /plugin marketplace add + /plugin install)
-#   sh install.sh agy                 Antigravity CLI: skills in ~/.gemini/config/skills + MCP entry in mcp_config.json
+#   sh install.sh agy                 Antigravity CLI: native plugin in ~/.gemini/config/plugins/niowl (MCP, skills, hooks, rules)
 #   sh install.sh all
 #   sh install.sh uninstall agy       undo exactly what install did
 #   sh install.sh update              refresh the installed copy
