@@ -2,6 +2,9 @@
 
 An LLM proposes concepts and typed relations from the notes on this PC, each with evidence; the user approves,
 rejects or edits them on the local page (Ontology tab). Nothing counts until it is approved. Standard library only.
+Like NIRINA, several terms / pairs are judged in one engine call (params onto_batch_terms / onto_batch_pairs; a
+Claude Code CLI engine starts one process per call). The batching and the run loop live in onto_run.py; every item
+of a batch answer is checked here exactly like a single answer (shape_concept / shape_relation).
 
 Tables live in the plugin store (niowl.db) next to the notes:
     onto_concept   id, label, label_norm (unique), class (TBox), definition, synonyms JSON, status, score, origin, prov
@@ -512,7 +515,8 @@ def candidates(model: dict, used: set, limit: int) -> list:
     """Candidate terms from the topic model, most talked about first: [{term, origin, score, docs}]."""
     docs = model.get('docs') or {}
     pool: dict = {}
-    min_term, max_pool = param('onto_min_term'), param('onto_candidate_pool')
+    min_term = param('onto_min_term')
+    max_pool = max(param('onto_candidate_pool'), 2 * max(0, int(limit)))     # a run may ask up to 1000 terms
 
     def add(term, origin, score, keys):
         n = norm(term)
@@ -632,17 +636,25 @@ def _evidence_text(ev) -> str:
     return '\n'.join(f"[{i}] {b['title']}: {b['snippet']}" for i, b in enumerate(ev, 1)) or '(none)'
 
 
+def _classes_text(s: dict) -> str:
+    return '\n'.join(f"- {c['id']}: {c['definition']}" for c in s['classes'])
+
+
 def judge_concept(term: str, ev: list, llm, p: dict, *, feedback: str = ''):
     """(proposal | None, reason when None)."""
     s = schema()
-    classes = '\n'.join(f"- {c['id']}: {c['definition']}" for c in s['classes'])
     part = p['konsep']
-    user_txt = fill(part['pengguna'], {'term': term, 'classes': classes, 'evidence': _evidence_text(ev)})
+    user_txt = fill(part['pengguna'], {'term': term, 'classes': _classes_text(s), 'evidence': _evidence_text(ev)})
     if feedback:
         user_txt += '\n\n' + feedback
     v = read_json(llm(part['sistem'], user_txt))
     if v is None:
         return None, 'unreadable answer'
+    return shape_concept(term, ev, v, s)
+
+
+def shape_concept(term: str, ev: list, v: dict, s: dict):
+    """One answer object -> (proposal | None, reason): the same checks for a single and a batch answer."""
     if not _true(v.get('is_concept')):
         return None, str(v.get('reason') or 'not a concept')[:120]
     label = _clean(v.get('label') if isinstance(v.get('label'), str) else term, param('onto_max_label')) or term
@@ -661,19 +673,29 @@ def judge_concept(term: str, ev: list, llm, p: dict, *, feedback: str = ''):
             'confidence': _confidence(v.get('confidence'))}, ''
 
 
+def _relations_text(s: dict) -> str:
+    return '\n'.join(f"- {r['id']}: {r['definition']}" for r in s['relations'])
+
+
+def _pair_values(a: dict, b: dict, ev: list) -> dict:
+    return {'a_label': a['label'], 'a_class': a['class'], 'a_def': a.get('definition') or '(no definition)',
+            'b_label': b['label'], 'b_class': b['class'], 'b_def': b.get('definition') or '(no definition)',
+            'evidence': _evidence_text(ev)}
+
+
 def judge_relation(a: dict, b: dict, ev: list, llm, p: dict, *, feedback: str = ''):
     s = schema()
-    rels = '\n'.join(f"- {r['id']}: {r['definition']}" for r in s['relations'])
     part = p['relasi']
-    user_txt = fill(part['pengguna'], {
-        'a_label': a['label'], 'a_class': a['class'], 'a_def': a.get('definition') or '(no definition)',
-        'b_label': b['label'], 'b_class': b['class'], 'b_def': b.get('definition') or '(no definition)',
-        'evidence': _evidence_text(ev), 'relations': rels})
+    user_txt = fill(part['pengguna'], {**_pair_values(a, b, ev), 'relations': _relations_text(s)})
     if feedback:
         user_txt += '\n\n' + feedback
     v = read_json(llm(part['sistem'], user_txt))
     if v is None:
         return None
+    return shape_relation(a, b, v, s)
+
+
+def shape_relation(a: dict, b: dict, v: dict, s: dict):
     rtype = str(v.get('relation') or '').strip().lower()
     if rtype not in [r['id'] for r in s['relations']]:
         return None
@@ -683,117 +705,7 @@ def judge_relation(a: dict, b: dict, ev: list, llm, p: dict, *, feedback: str = 
             'confidence': _confidence(v.get('confidence'))}
 
 
-def run(store, model: dict, *, search, llm, engine: str = '', job_id: str = '', cancelled=lambda: False,
-        progress=lambda t: None, stop_errors=(), max_candidates: int = 12, max_pairs: int = 20, evidence: int = 3) -> dict:
-    """One proposal run. `search(term)` -> note dicts, `llm(system, user)` -> text. Errors listed in `stop_errors`
-    (cancel, engine missing) stop the run; any other error only skips one item."""
-    from . import onto_audit
-    fb_txt, n_fb = onto_audit.feedback_for_llm(store)
-    p = prompts()
-    out = {'candidates': 0, 'concepts': 0, 'not_concept': 0, 'clash': 0, 'no_evidence': 0, 'relations': 0,
-           'schema_rejected': 0, 'pairs': 0, 'errors': 0, 'feedback_issues': n_fb, 'started': time.time()}
-
-    def check():
-        if cancelled():
-            raise Cancelled()
-
-    def prov(**more):
-        return {'engine': engine, 'prompt_version': p.get('versi'), 'job': job_id, 'at': time.time(), **more}
-
-    def stopping(e):
-        return isinstance(e, Cancelled) or (stop_errors and isinstance(e, stop_errors))
-
-    cands = candidates(model, used_labels(store), max_candidates)
-    out['candidates'] = len(cands)
-    new = []
-    for i, c in enumerate(cands, 1):
-        check()
-        progress(f'concept {i}/{len(cands)}: {c["term"]}')
-        try:
-            ev = [b for b in (evidence_from_note(n) for n in search(c['term'])) if b][:evidence]
-        except Exception:
-            ev = []
-        if not ev:
-            out['no_evidence'] += 1
-            continue
-        check()
-        try:
-            u, why = judge_concept(c['term'], ev, llm, p, feedback=fb_txt)
-        except Exception as e:
-            if stopping(e):
-                raise
-            out['errors'] += 1
-            continue
-        check()                                        # cancelled while the engine answered: store nothing
-        if u is None:
-            out['not_concept'] += 1
-            if why != 'unreadable answer':
-                skip_term(store, c['term'], why)
-            continue
-        try:
-            item = add_concept(store, label=u['label'], cls=u['class'], definition=u['definition'],
-                               synonyms=u['synonyms'], score=c['score'], origin=c['origin'], evidence=u['evidence'],
-                               prov=prov(candidate=c['term'], confidence=u['confidence']))
-        except OntoError as e:
-            out['not_concept'] += 1
-            skip_term(store, c['term'], e.message)
-            continue
-        if item is None:
-            out['clash'] += 1
-            skip_term(store, c['term'], 'same name as an existing concept: ' + u['label'])
-            continue
-        item['_docs'] = set(c['docs']) | {b['ref'] for b in u['evidence']} | docs_for_label(model, item['label'], item['synonyms'])
-        new.append(item)
-        out['concepts'] += 1
-    if max_pairs > 0 and new:
-        data = listing(store)
-        ev_of = {x['id']: x.get('evidence') or [] for x in data['concepts']}
-        new_ids = {x['id'] for x in new}
-        old = [{**k, '_docs': {b['ref'] for b in k['evidence']} | docs_for_label(model, k['label'], k['synonyms'])}
-               for k in data['concepts'] if k['status'] == APPROVED and k['id'] not in new_ids]
-        old.sort(key=lambda k: -float(k['score'] or 0))
-        for k in old[:param('onto_old_concepts_searched')]:
-            check()
-            try:
-                k['_docs'] |= {b['ref'] for b in (evidence_from_note(n) for n in search(k['label'])) if b}
-            except Exception:
-                pass
-        pairs = []
-        for i, a in enumerate(new):
-            for b in new[i + 1:] + old:
-                shared = len(a['_docs'] & b['_docs'])
-                if shared:
-                    pairs.append((shared, a, b))
-        pairs.sort(key=lambda x: -x[0])
-        pairs = pairs[:max_pairs]
-        out['pairs'] = len(pairs)
-        for j, (shared, a, b) in enumerate(pairs, 1):
-            check()
-            progress(f'relation {j}/{len(pairs)}: {a["label"]} / {b["label"]}')
-            refs_b = {x['ref'] for x in ev_of.get(b['id'], [])}
-            together = [x for x in ev_of.get(a['id'], []) if x['ref'] in refs_b] or \
-                (ev_of.get(a['id'], [])[:1] + ev_of.get(b['id'], [])[:1])
-            try:
-                r = judge_relation(a, b, together[:evidence], llm, p, feedback=fb_txt)
-            except Exception as e:
-                if stopping(e):
-                    raise
-                out['errors'] += 1
-                continue
-            check()
-            if r is None:
-                continue
-            try:
-                item = add_relation(store, source=r['source'], target=r['target'], rtype=r['type'], score=float(shared),
-                                    reason=r['reason'], evidence=together, prov=prov(confidence=r['confidence']))
-            except OntoError:
-                out['errors'] += 1
-                continue
-            if item is None:
-                continue
-            if item['status'] == REJECTED:
-                out['schema_rejected'] += 1
-            else:
-                out['relations'] += 1
-    out['finished'] = time.time()
-    return out
+def run(store, model: dict, **kw) -> dict:
+    """One Propose run (onto_run.run: batching + the run loop live there to keep this module small)."""
+    from . import onto_run
+    return onto_run.run(store, model, **kw)

@@ -9,7 +9,7 @@ from pathlib import Path
 ENTRY = Path(__file__).resolve().parent.parent / 'niowl_mcp.py'   # mcp/niowl_mcp.py (the script agents start)
 PLUGIN_ROOT = ENTRY.parent.parent                                  # the plugin's niowl/ folder (prompts, ui/)
 SERVER_NAME = 'niowl'
-VERSION = '0.7.1'
+VERSION = '0.7.2'
 PROTOCOL_VERSION = '2025-06-18'
 CLIENTS = ('claude-code', 'agy', 'codex', 'other')
 CLIENT_LABELS = {'claude-code': 'Claude Code', 'agy': 'Antigravity', 'codex': 'Codex', 'other': 'Coding agent'}

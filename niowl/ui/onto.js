@@ -130,7 +130,7 @@ function drawRun() {
   bar.push(sel);
   if (d.counts.skipped) bar.push(btn(`Reconsider ${plural(d.counts.skipped, 'skipped term')}`, forget, 'quiet small-btn',
     {title: 'Terms the AI judged "not a concept" are skipped in later runs. Press to let the next run judge them again.', disabled: !!run}));
-  bar.push(el('span', {class: 'muted small', text: 'Each judged term or pair is one AI call; run sizes are in Settings → Ontology.'}));
+  bar.push(el('span', {class: 'muted small', text: 'Terms and pairs are judged in groups (one AI call per group); run and group sizes are in Settings → Ontology.'}));
   const rows = [el('div', {class: 'row wrap'}, ...bar)];
   if (run && run.stopping) {
     rows.push(el('p', {class: 'onto-running'}, el('span', {class: 'spinner', 'aria-hidden': 'true'}),

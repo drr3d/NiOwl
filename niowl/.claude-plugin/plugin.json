@@ -1,6 +1,6 @@
 {
   "name": "niowl",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "NiOwl for coding agents: save findings and published artifacts as searchable notes on this PC, search them before re-investigating and cite them by hit number (e.g. [1], [2]). Works on its own; when NIRINA runs on this PC and the owner approves the agent, notes are copied to NIRINA and its saved answers are searched too.",
   "author": {
     "name": "NIRINA"

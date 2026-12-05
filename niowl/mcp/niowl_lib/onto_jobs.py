@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import onto as O, onto_align, onto_audit, onto_export, onto_populate, onto_view
-from .ai_config import AI_LABELS, AiError, ai_load_settings
+from .ai_config import AI_LABELS, AiError, ai_limits, ai_load_settings
 from .ai_engines import _ai_kill, ai_available, ai_find_claude, ai_run_api, ai_run_claude
 from .params import param, view_load
 from .topics import tx_model_for
@@ -94,23 +94,31 @@ def start(c, store, engine: str = None, popen=None, http=None) -> dict:
         _RUNS[path] = run
     fails = [0]
 
-    def llm(system, user):
+    def llm(system, user, items=1):
         if run['cancelled']:
             raise O.Cancelled()
+        n = max(1, int(items or 1))
+        call = dict(settings)
+        if n > 1:                                 # a group: more time and a longer answer, within the form limits
+            call['timeout'] = min(ai_limits()['timeout'][1], settings['timeout'] + p['onto_seconds_per_item'] * (n - 1))
+            call['max_tokens'] = min(ai_limits()['max_tokens'][1],
+                                     max(settings['max_tokens'], p['onto_tokens_per_item'] * n + 200))
         try:
-            text = ai_run_claude(system, user, settings, job=run, popen=popen) if eng == 'claude_cli' \
-                else ai_run_api(system, user, settings, http=http)
+            text = ai_run_claude(system, user, call, job=run, popen=popen) if eng == 'claude_cli' \
+                else ai_run_api(system, user, call, http=http)
         except AiError as e:
             if run['cancelled']:
                 raise O.Cancelled()
-            fails[0] += 1
-            if fails[0] >= p['onto_stop_after']:
-                raise _Stop(str(e))
+            if n == 1:                            # a failed group is split, not an engine failure in a row
+                fails[0] += 1
+                if fails[0] >= p['onto_stop_after']:
+                    raise _Stop(str(e))
             raise
         if run['cancelled']:                          # an answer that arrives after Cancel is dropped
             raise O.Cancelled()
         fails[0] = 0
         return text
+    llm.takes_items = True
 
     def work():
         try:
@@ -122,7 +130,8 @@ def start(c, store, engine: str = None, popen=None, http=None) -> dict:
             res = O.run(store, model, search=lambda term: store.search(term, p['onto_evidence'] + 2), llm=llm,
                         engine=eng, job_id=run['id'], cancelled=lambda: run['cancelled'],
                         progress=lambda t: run.update(stage=t), stop_errors=(_Stop,),
-                        max_candidates=p['onto_candidates'], max_pairs=p['onto_pairs'], evidence=p['onto_evidence'])
+                        max_candidates=p['onto_candidates'], max_pairs=p['onto_pairs'], evidence=p['onto_evidence'],
+                        batch_terms=p['onto_batch_terms'], batch_pairs=p['onto_batch_pairs'])
             run.update(state='done', result=res, stage='Done.')
         except O.Cancelled:
             run.update(state='cancelled', error='Cancelled.')
