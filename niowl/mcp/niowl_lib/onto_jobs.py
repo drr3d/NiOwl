@@ -299,7 +299,7 @@ def ui_api_onto(c, store, method: str, path: str, query: dict, body: dict):
                 return 400, {'error': 'Concept id is required.'}
             return 200, onto_view.concept_detail(store, cid)
         if path == '/api/onto/changelog' and method == 'GET':
-            lim = int(query['limit']) if str(query.get('limit') or '').isdigit() else 80
+            lim = int(query['limit']) if str(query.get('limit') or '').isdigit() else None
             return 200, onto_view.changelog(store, limit=lim)
         if path == '/api/onto/export' and method == 'GET':
             fmt = str(query.get('format') or 'jsonld')

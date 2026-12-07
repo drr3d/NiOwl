@@ -2,13 +2,14 @@
 // own API key) proposes concepts and typed relations from the notes on this PC, each with evidence; the user approves,
 // rejects or edits them one by one or in bulk, adds concepts by hand, and starts / cancels a "Propose" run.
 // DOM only (textContent), no innerHTML.
+import {UI} from './settings.js';
+
 const $ = id => document.getElementById(id);
 const O = {ctx: null, data: null, status: 'proposed', sel: new Set(), wired: false, poll: 0, edit: null, engine: null, seq: 0, saving: false,
   busy: false, auditBusy: false, auditSeq: 0, detailSeq: 0, sig: '', alignPoll: 0};
 const STATUS_NAME = {proposed: 'proposed', approved: 'approved', rejected: 'rejected'};
 const ORIGIN = {topic: 'topic keyword', keyword: 'word cloud', entity: 'technical name', manual: 'added by hand'};
 const ACT_DONE = {approve: 'approved', reject: 'rejected', reopen: 'back to proposed', delete: 'deleted', edit: 'saved'};
-const POLL_MS = 2500;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export function initOnto(ctx) { O.ctx = ctx; }
@@ -77,7 +78,7 @@ function watch() {
   O.poll = setTimeout(() => {
     if (document.hidden || $('v-onto').hidden) { watch(); return; }
     loadOnto(true);
-  }, POLL_MS);
+  }, UI.ui_onto_poll_ms);
 }
 
 // ---------------------------------------------------------------------------------------------- drawing
@@ -376,7 +377,7 @@ function drawAudit(r) {
           el('strong', {text: m.title}),
           m.hint ? el('div', {class: 'muted small', text: m.hint}) : null))))
     : el('p', {class: 'muted small onto-audit-ok', text: 'No structural issues found (cycles, schema violations, contradictions, duplicates, or stale references).'});
-  const trunc = s.truncated ? el('p', {class: 'muted small onto-audit-ok', text: 'Showing the first 200 issues.'}) : null;
+  const trunc = s.truncated ? el('p', {class: 'muted small onto-audit-ok', text: `Showing the first ${s.max_issues} issues.`}) : null;
   box.replaceChildren(head, items, ...(trunc ? [trunc] : []));
   box.hidden = false;
 }
@@ -536,7 +537,7 @@ function watchAlign(r, running) {
     try { fresh = await O.ctx.api('/api/onto/align'); } catch (e) { /* next poll */ }
     if (seq !== O.auditSeq) return;
     if (fresh) drawAlign(fresh); else watchAlign(r, running);
-  }, POLL_MS);
+  }, UI.ui_onto_poll_ms);
 }
 
 async function reloadAlign(seq) {
@@ -703,7 +704,7 @@ async function openChangelog() {
   if (b) b.disabled = true;
   let r = null;
   try {
-    r = await O.ctx.api('/api/onto/changelog?limit=80');
+    r = await O.ctx.api('/api/onto/changelog?limit=' + UI.onto_changelog_rows);
   } catch (e) {
     if (seq === O.auditSeq) O.ctx.toast(e.message || 'Could not load changelog.', true);
   } finally {

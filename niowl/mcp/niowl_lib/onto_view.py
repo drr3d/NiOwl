@@ -10,6 +10,7 @@ import time
 from typing import Any, Dict, List
 
 from . import onto as O
+from .params import limit as param_limit, param
 from .store import redact_local
 
 
@@ -162,9 +163,10 @@ def concept_detail(store, cid: str) -> Dict[str, Any]:
     }
 
 
-def changelog(store, *, limit: int = 80) -> Dict[str, Any]:
+def changelog(store, *, limit: int = None) -> Dict[str, Any]:
     """Versioned ontology change log (O8) from hash-chained `onto_audit.jsonl`."""
-    limit = max(1, min(int(limit), 200))
+    limit = int(param('onto_changelog_rows')) if limit is None else limit
+    limit = max(1, min(int(limit), int(param_limit('onto_changelog_rows')[1])))
     verify = O.audit_verify(store)
     entries: List[Dict[str, Any]] = []
     for e in _read_audit_entries(store)[:limit]:

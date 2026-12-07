@@ -11,6 +11,10 @@ from .topics import tx_entities, tx_graph, tx_model_for, tx_related, tx_topics_v
 from .page import _ui_concept, _ui_date, _ui_hit, _ui_nirina_state, _ui_remote_hit, _ui_remote_item
 from .ai_jobs import ui_api_ai
 
+# Page timings and sizes (params.json group "page"/"ontology") sent with /api/status, read by the page scripts.
+UI_PARAMS = ('ui_results_page', 'ui_poll_ms', 'ui_ai_poll_ms', 'ui_onto_poll_ms', 'ui_status_refresh',
+             'onto_changelog_rows')
+
 def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict, body: dict):
     """(status, data) of one page API call."""
     import re
@@ -25,13 +29,16 @@ def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict
         state = _ui_nirina_state(c, store)
         cn = store.counts()
         return 200, {**cn, 'store': str(store.path), 'version': VERSION, 'projects': store.projects(),
-                     'nirina': {'paired': state != 'unpaired', 'state': state, 'url': c.url}}
+                     'nirina': {'paired': state != 'unpaired', 'state': state, 'url': c.url},
+                     'ui': {k: param(k) for k in UI_PARAMS}}
     if path == '/api/search' and method == 'GET':
-        q = str(query.get('q') or '')[:200]
+        q = str(query.get('q') or '')[:param('query_max_chars')]
         kind = query.get('kind') if query.get('kind') in ('note', 'artifact') else None
-        project = str(query.get('project') or '')[:120] or None
+        project = str(query.get('project') or '')[:param('note_max_project')] or None
         newest = query.get('sort') == 'newest'
-        limit = max(1, min(int(query.get('limit') or 50) if str(query.get('limit') or '').isdigit() else 50, 200))
+        bawaan = param('page_search_default')
+        limit = max(1, min(int(query.get('limit') or bawaan) if str(query.get('limit') or '').isdigit() else bawaan,
+                           param('page_search_max')))
         since, until = _ui_date(query.get('since')), _ui_date(query.get('until'), end=True)
         remote, note, answer = None, '', {}
         want_remote = bool(q) and query.get('remote') != '0' and kind is None and not project
@@ -41,7 +48,7 @@ def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict
         if want_remote and c.token():
             if _ui_nirina_state(c, store) == 'online':
                 try:
-                    r = c.call('GET', 'search', params={'q': q, 'source': 'all', 'limit': min(limit, 20)})
+                    r = c.call('GET', 'search', params={'q': q, 'source': 'all', 'limit': min(limit, param('search_max_hits'))})
                     remote = [_ui_remote_hit(h) for h in r.get('hits') or [] if isinstance(h, dict)]
                     answer = {'concepts': [_ui_concept(x, 'nirina') for x in r.get('concepts') or [] if isinstance(x, dict)],
                               'also_searched': [str(x) for x in r.get('also_searched') or [] if isinstance(x, str)]}

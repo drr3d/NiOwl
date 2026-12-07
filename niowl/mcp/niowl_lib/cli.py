@@ -103,7 +103,7 @@ def cli_pair(c: Client, kb: bool, wait: int, say=print, sleep=time.sleep) -> int
         if time.monotonic() >= end:
             say('Still waiting. The agent fetches the token on its next niowl_status call after approval.')
             return 1
-        sleep(3)
+        sleep(int(param('pair_poll_seconds')))
 
 
 def _utf8_output() -> None:

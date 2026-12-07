@@ -1,5 +1,7 @@
 // NiOwl local page: Topics ("word of mouth" keyword clouds + topic cards) and the knowledge Graph, ported from NiOwl in
 // NIRINA (konsol/web/niowl_topik.js, niowl_graf.js). DOM only (textContent, CSSOM styles), no innerHTML, no libraries.
+import {UI} from './settings.js';
+
 const NS = 'http://www.w3.org/2000/svg';
 const KINDS = [['topic', 'Topic'], ['keyword', 'Keyword'], ['entity', 'Technical name'], ['note', 'Note'], ['concept', 'Concept']];
 const LENGTH = {topic_keyword: 95, member: 135, keyword: 150, entity: 165, similar: 80, relation: 150, evidence: 120};
@@ -22,7 +24,6 @@ export function initViews(ctx) { C = ctx; }
 
 // ---------------------------------------------------------------------------------------------- Topics
 const T = {data: null, mode: 'map', zoom: 2, detail: null, wired: false, seq: 0, poll: 0};
-const POLL_MS = 1500;
 const visible = id => !document.getElementById(id).hidden;
 function updatingNote(d, infoId) {
   const info = document.getElementById(infoId);
@@ -102,7 +103,7 @@ export async function loadTopics(force = false) {
   drawTopics();
   updatingNote(T.data, 'topics-info');
   clearTimeout(T.poll);
-  if (T.data.updating) T.poll = setTimeout(() => { if (visible('v-topics')) loadTopics(true); }, POLL_MS);
+  if (T.data.updating) T.poll = setTimeout(() => { if (visible('v-topics')) loadTopics(true); }, UI.ui_poll_ms);
 }
 
 function drawTopics() {
@@ -181,7 +182,7 @@ export async function loadGraph(force = false) {
     const same = keep && sig === G.sig && !!G.data;
     G.data = d; G.sig = sig;
     clearTimeout(G.poll);
-    if (d.updating) G.poll = setTimeout(() => { if (visible('v-graph')) loadGraph(true); }, POLL_MS);
+    if (d.updating) G.poll = setTimeout(() => { if (visible('v-graph')) loadGraph(true); }, UI.ui_poll_ms);
     if (same) { updatingNote(d, 'graph-info'); return; }
   } catch (e) { if (seq === G.seq && !G.data) canvas.replaceChildren(C.el('p', {class: 'ai-err', text: e.message})); return; }
   if (!(G.data.nodes || []).length && G.data.updating) { canvas.replaceChildren(C.el('div', {class: 'loading', text: 'Building the graph…'})); return; }

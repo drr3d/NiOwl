@@ -65,9 +65,9 @@ def tool_status(c: 'Client', store: LocalStore):
 
 
 def tool_search(c: 'Client', store: LocalStore, args: dict):
-    q = str(args.get('query') or '')[:200]
+    q = str(args.get('query') or '')[:param('query_max_chars')]
     source = args.get('source') if args.get('source') in ('all', 'saved', 'kb', 'memory', 'local') else 'all'
-    limit = max(1, min(_int(args.get('limit'), 8), 20))
+    limit = max(1, min(_int(args.get('limit'), param('search_default_hits')), param('search_max_hits')))
     remote, note, connected = None, '', _connected(c)
     if connected and source != 'local':
         try:
@@ -130,14 +130,14 @@ def tool_ask(c: 'Client', store: LocalStore, args: dict):
         return 'question is required.', True
     mode = args.get('mode') or 'sources'
     source = args.get('source') if args.get('source') in ('all', 'saved', 'kb', 'memory', 'local') else 'all'
-    limit = max(1, min(_int(args.get('limit'), 6), 12))
+    limit = max(1, min(_int(args.get('limit'), param('ask_default_sources')), param('ask_max_sources')))
     connected = _connected(c)
     if mode == 'assistant':
         if not connected:
             return ('mode=assistant needs NIRINA (its assistant writes the answer). Without NIRINA, use the default '
                     'mode: NiOwl gathers the sources and you write the answer.'), True
         return fmt_ask(c.call('POST', 'ask', body={'question': question, 'source': source, 'mode': 'assistant',
-                                                   'limit': limit}, timeout=120.0)), False
+                                                   'limit': limit}, timeout=float(param('nirina_ask_timeout')))), False
     remote, note = None, ''
     if connected and source != 'local':
         try:
@@ -166,7 +166,7 @@ def tool_ask(c: 'Client', store: LocalStore, args: dict):
         when = time.strftime('%Y-%m-%d', time.localtime(n.get('created') or 0))
         kind = 'local artifact' if n.get('kind') == 'artifact' else 'local note'
         parts.append(f"[{i}] ({kind}) {n.get('title', '')} · saved {when} · id {n['id']}\n"
-                     + str(n.get('body') or '')[:6000])
+                     + str(n.get('body') or '')[:param('ask_local_note_chars')])
     if remote is None and not local:
         parts.append('No saved notes match this question.')
     if note:

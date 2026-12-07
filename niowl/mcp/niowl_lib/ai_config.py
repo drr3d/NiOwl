@@ -71,7 +71,8 @@ def _ai_restrict(p: Path) -> None:
         if user:
             try:
                 subprocess.run(['icacls', str(p), '/inheritance:r', '/grant:r', f'{user}:F'], capture_output=True,
-                               timeout=15, check=False, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                               timeout=int(param('os_command_timeout')), check=False,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             except (OSError, subprocess.SubprocessError):
                 pass
 

@@ -180,7 +180,7 @@ class LocalStore:
     def _db(self):
         import sqlite3
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(str(self.path), timeout=5)
+        db = sqlite3.connect(str(self.path), timeout=float(param('db_busy_timeout')))
         db.row_factory = sqlite3.Row
         siap = _SCHEMA_READY.get(str(self.path))
         if siap is not None and self.path.exists():
@@ -285,17 +285,18 @@ class LocalStore:
         body, r2 = redact_local(body)
         src, tg, r3 = [], [], False
         for s in list(sources or ())[:param('note_max_sources')]:
-            s2, ch = redact_local(str(s)[:500])
+            s2, ch = redact_local(str(s)[:param('note_max_source_chars')])
             src.append(s2)
             r3 = r3 or ch
         for t in list(tags or ())[:param('note_max_tags')]:
-            tg.append('-'.join(str(t).split())[:40])
+            tg.append('-'.join(str(t).split())[:param('note_max_tag_chars')])
         nid = uuid.uuid4().hex
         with self._tx() as db:
             db.execute('INSERT INTO notes (id, title, body, sources, tags, project, client, kind, url, created) '
                        'VALUES (?,?,?,?,?,?,?,?,?,?)',
                        (nid, title, body, json.dumps(src, ensure_ascii=False), json.dumps(tg, ensure_ascii=False),
-                        str(project or '')[:120], str(client or '')[:40], kind, str(url or '')[:500], self.clock()))
+                        str(project or '')[:param('note_max_project')], str(client or '')[:40], kind,
+                        str(url or '')[:param('note_max_source_chars')], self.clock()))
             jumlah = db.execute('SELECT MAX(rowid) FROM notes').fetchone()[0] or 0
         if self.fts and jumlah % param('index_optimize_every') == 0:
             try:
@@ -501,7 +502,8 @@ class LocalStore:
     def projects(self) -> list:
         with self._tx() as db:
             return [r[0] for r in db.execute("SELECT project FROM notes WHERE deleted=0 AND project != '' "
-                                             'GROUP BY project ORDER BY MAX(created) DESC LIMIT 100').fetchall()]
+                                             'GROUP BY project ORDER BY MAX(created) DESC LIMIT ?',
+                                             (int(param('page_projects_listed')),)).fetchall()]
 
     def delete(self, item_id: str) -> str:
         """'deleted' | 'queued' (also delete in NIRINA on the next sync) | 'missing'."""

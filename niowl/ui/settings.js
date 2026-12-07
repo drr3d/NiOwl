@@ -2,6 +2,11 @@
 // the server sends (GET /api/view: groups + params with label, type, default, min, max, unit, help), so a new number
 // needs no change here. DOM only (textContent), no innerHTML.
 let C = null;                         // {el, api}
+// Page timings and sizes from params.json, filled from every GET /api/status (app.js). The numbers below are used
+// only until the first status answer arrives (they equal the params.json defaults).
+export const UI = {ui_results_page: 30, ui_poll_ms: 1500, ui_ai_poll_ms: 800, ui_onto_poll_ms: 2500, ui_status_refresh: 30,
+  onto_changelog_rows: 80};
+export function setUi(v) { for (const [k, x] of Object.entries(v || {})) if (k in UI && Number(x) > 0) UI[k] = Number(x); }
 const P = {defs: [], groups: [], values: {}, open: new Set(['topics'])};
 
 export function initSettings(ctx) { C = ctx; }

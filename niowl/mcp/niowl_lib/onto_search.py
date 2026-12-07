@@ -17,7 +17,6 @@ from .params import param
 EMPTY = {'concepts': [], 'also': [], 'alternatives': {}, 'evidence': {}, 'neighbor_evidence': {}}
 _EXPAND_RELATIONS = ('same_as', 'fixes', 'causes', 'part_of')
 _REL_PRIORITY = {r: i for i, r in enumerate(_EXPAND_RELATIONS)}
-_max_neighbor_evidence = 8
 
 
 def for_search(store, q: str, max_concepts: int, max_relations: int) -> list:
@@ -112,8 +111,9 @@ def expansion(concepts, q: str, limit: int, *, with_neighbors: bool = True) -> l
     return out
 
 
-def neighbor_evidence(store, concepts, limit: int = _max_neighbor_evidence) -> list:
+def neighbor_evidence(store, concepts, limit: int = None) -> list:
     """Evidence notes of 1-hop neighbor concepts linked via strong relations (`same_as`, `fixes`, `causes`)."""
+    limit = int(param('onto_search_related_evidence')) if limit is None else limit
     if not concepts or limit <= 0:
         return []
     direct_ids = {k.get('id') for k in concepts if k.get('id')}
@@ -127,7 +127,7 @@ def neighbor_evidence(store, concepts, limit: int = _max_neighbor_evidence) -> l
                     best[oid] = (prio, str(r.get('other') or ''))
     if not best:
         return []
-    chosen = sorted(((prio, oid, lbl) for oid, (prio, lbl) in best.items()), key=lambda x: (x[0], x[1]))[:6]
+    chosen = sorted(((prio, oid, lbl) for oid, (prio, lbl) in best.items()), key=lambda x: (x[0], x[1]))[:int(param('onto_search_related_concepts'))]
     ids = [oid for _, oid, _ in chosen]
     labels = {oid: lbl for _, oid, lbl in chosen}
     order = {oid: i for i, oid in enumerate(ids)}

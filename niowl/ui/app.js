@@ -3,12 +3,11 @@
 // the key is fixed per user (ui.json), so a reload or a bookmark of this address keeps working, also after the page
 // server stopped and was started again.
 import {initViews, loadTopics, loadGraph, resetViews, topicColor, focusNode} from './views.js';
-import {initSettings, fillParams, paramValues, paramInput} from './settings.js';
+import {initSettings, fillParams, paramValues, paramInput, UI, setUi} from './settings.js';
 import {initOnto, loadOnto, stopOnto} from './onto.js';
 const $ = id => document.getElementById(id);
 const KEY = new URLSearchParams(location.hash.slice(1)).get('k') || '';
 const OPEN = '\u0002', CLOSE = '\u0003';
-const PAGE = 30;
 const S = {kind: '', project: '', sort: '', q: '', hits: [], words: [], current: '', more: false, status: null, seq: 0,
   since: '', until: '', remote: [], remoteNote: '', view: 'search', focus: -1, rev: '', concepts: [], also: [],
   conceptsOpen: true};
@@ -113,6 +112,7 @@ async function loadStatus() {
   try {
     const s = await api('/api/status');
     S.status = s;
+    setUi(s.ui);
     const p = $('nirina'), st = s.nirina.state || (s.nirina.paired ? 'online' : 'unpaired');
     const wait = s.waiting ? ` · ${s.waiting} waiting` : '';
     p.textContent = st === 'online' ? 'NIRINA: online' : st === 'offline' ? `NIRINA: offline${wait}` : 'NIRINA: not connected';
@@ -151,6 +151,7 @@ function fail(e) {
 // ---- search
 async function search(append = false) {
   const seq = ++S.seq;
+  const PAGE = UI.ui_results_page;
   const params = new URLSearchParams({q: S.q, limit: String(append ? S.hits.length + PAGE : PAGE)});
   if (S.kind) params.set('kind', S.kind);
   if (S.project) params.set('project', S.project);
@@ -279,7 +280,7 @@ async function openItem(id, refresh = false) {
       el('div', {class: 'doc'}, markdown(n.body, S.words)), related);
     r.scrollTop = keep;
     clearTimeout(S.itemPoll);              // topics are being recomputed: fill keywords + related when ready
-    if (n.updating && !n.remote) S.itemPoll = setTimeout(() => { if (S.current === id && !r.hidden) openItem(id, true); }, 1500);
+    if (n.updating && !n.remote) S.itemPoll = setTimeout(() => { if (S.current === id && !r.hidden) openItem(id, true); }, UI.ui_poll_ms);
   } catch (e) { if (!refresh) fail(e); }
 }
 function mdFileName(title) {
@@ -478,7 +479,7 @@ async function poll() {
   if (!AI.job) return;
   try {
     const j = await api('/api/ai/job?id=' + encodeURIComponent(AI.job));
-    if (j.state === 'running') { const st = $('ai-stage'); if (st) st.textContent = j.stage || 'Working…'; AI.timer = setTimeout(poll, 800); return; }
+    if (j.state === 'running') { const st = $('ai-stage'); if (st) st.textContent = j.stage || 'Working…'; AI.timer = setTimeout(poll, UI.ui_ai_poll_ms); return; }
     AI.job = ''; AI.busy = false; aiButton();
     if (j.state === 'done') aiShow(j.result);
     else if (j.state === 'cancelled') aiClose();
@@ -741,5 +742,6 @@ if (topBar) {
   syncTopH();
 }
 if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'light';
-setInterval(loadStatus, 30000);             // live NIRINA state; also keeps the page server alive while this tab is open
-loadStatus().then(loadRecent);
+// live NIRINA state; also keeps the page server alive while this tab is open (interval: params.json ui_status_refresh)
+function statusLoop() { setTimeout(() => loadStatus().finally(statusLoop), UI.ui_status_refresh * 1000); }
+loadStatus().then(loadRecent).finally(statusLoop);

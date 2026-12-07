@@ -27,9 +27,7 @@ from . import onto as O
 from .params import param
 from .store import redact_local
 
-# Internal guards (not behaviour settings); band thresholds and oracle pairs are params.json values.
-_max_concepts_scan = 250
-_max_pairs_out = 30
+# Concepts compared, pairs shown, evidence titles, band thresholds and oracle pairs: params.json (group "ontology").
 
 _ORACLE_SYSTEM = (
     "You are an ontology alignment oracle. Given two concepts from a personal knowledge graph, decide whether "
@@ -99,6 +97,7 @@ def _cos_vec(a: Dict[str, float], b: Dict[str, float]) -> float:
 def _build_tfidf(concepts: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, float]]:
     doc_tf: Dict[str, Counter] = {}
     df: Counter = Counter()
+    n_titles = int(param('onto_align_evidence_titles'))
     for k in concepts:
         bag = Counter()
         for w in _tokens(k['label']):
@@ -108,7 +107,7 @@ def _build_tfidf(concepts: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, floa
                 bag[w] += 2
         for w in _tokens(k.get('definition') or ''):
             bag[w] += 1
-        for b in (k.get('evidence') or ())[:6]:
+        for b in (k.get('evidence') or ())[:n_titles]:
             for w in _tokens(b.get('title') or ''):
                 bag[w] += 1
         doc_tf[k['id']] = bag
@@ -163,14 +162,15 @@ def _empty(high: float, unc: float) -> Dict[str, Any]:
             'thresholds': {'high': high, 'uncertain': unc}}
 
 
-def alignment_candidates(store, *, limit: int = _max_pairs_out) -> Dict[str, Any]:
+def alignment_candidates(store, *, limit: int = None) -> Dict[str, Any]:
     """Find duplicate/synonym concept pairs (100% offline, read-only on fresh DBs). Stored AI oracle verdicts are
     attached to their pair (`oracle`)."""
+    limit = int(param('onto_align_pairs_shown')) if limit is None else limit
     high_t, unc_t = thresholds()
     if not _has_onto(store):
         return _empty(high_t, unc_t)
     data = O.listing(store)
-    active = [k for k in data['concepts'] if k['status'] != O.REJECTED][:_max_concepts_scan]
+    active = [k for k in data['concepts'] if k['status'] != O.REJECTED][:int(param('onto_align_concepts_scanned'))]
     if len(active) < 2:
         return _empty(high_t, unc_t)
     already: Set[frozenset] = {

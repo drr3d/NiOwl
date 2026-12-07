@@ -57,7 +57,15 @@ def _ui_save_state(st: dict) -> None:
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(st, f)
-    os.replace(tmp, p)
+    tries = max(1, int(param('file_replace_tries')))
+    for i in range(tries):   # Windows refuses the swap while a reader has the file open
+        try:
+            os.replace(tmp, p)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.05 * (i + 1))
 
 
 def ui_url(port: int, key: str) -> str:
@@ -207,7 +215,7 @@ def _ui_nirina_state(c: 'Client', store: 'LocalStore', fresh: bool = False) -> s
     if not fresh and _UI_NIRINA['state'] and now - _UI_NIRINA['at'] < param('nirina_check_ttl'):
         return _UI_NIRINA['state']
     try:
-        c.call('GET', 'status', timeout=2.5)
+        c.call('GET', 'status', timeout=float(param('page_status_timeout')))
         state = 'online'
     except NotPaired as e:
         if e.revoked:
@@ -245,9 +253,9 @@ def ui_open(c: 'Client') -> str:
     if os.environ.get('NIOWL_URL'):
         args += ['--url', c.url]
     subprocess.Popen(args, **kw)
-    for _ in range(40):
+    for _ in range(max(1, round(float(param('page_start_wait')) / 0.15))):   # checks every 0.15 s
         time.sleep(0.15)
         st = ui_load_state()
-        if ui_alive(st, timeout=0.5):
+        if ui_alive(st, timeout=float(param('page_alive_timeout'))):
             return ui_url(st['port'], st['key'])
     raise OSError('the NiOwl page did not start')

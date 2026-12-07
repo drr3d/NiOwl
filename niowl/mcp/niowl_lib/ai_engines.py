@@ -70,7 +70,7 @@ def ai_sources(store: 'LocalStore', question: str, settings: dict, kind: str = N
     n = settings['max_sources']
     budget = min(settings['max_chars'], ai_limits()['max_chars'][1])
     kind = kind if kind in ('note', 'artifact') else None
-    project = str(project or '')[:120] or None
+    project = str(project or '')[:param('note_max_project')] or None
     notes = store.search(question, n * 3, kind=kind, project=project)
     if not settings.get('include_summaries'):
         notes = [x for x in notes if AI_SUMMARY_TAG not in (x.get('tags') or [])]
@@ -127,7 +127,8 @@ def _ai_kill(proc) -> None:
     import subprocess
     try:
         if os.name == 'nt':
-            subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)], capture_output=True, timeout=15,
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)], capture_output=True,
+                           timeout=int(param('os_command_timeout')),
                            check=False, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         else:
             import signal
@@ -186,7 +187,7 @@ def ai_run_claude(system: str, user: str, settings: dict, job: dict = None, pope
         except subprocess.TimeoutExpired:
             _ai_kill(proc)
             try:
-                proc.communicate(timeout=5)
+                proc.communicate(timeout=int(param('engine_stop_wait')))
             except (subprocess.TimeoutExpired, OSError, ValueError):
                 pass
             if job is not None and job.get('cancelled'):
@@ -236,11 +237,45 @@ def _ai_http(url: str, headers: dict, body: dict, timeout: float) -> dict:
             msg = (msg.get('error') or {}).get('message') if isinstance(msg.get('error'), dict) else msg.get('error')
         except Exception:
             msg = ''
-        raise AiError(f'API error HTTP {e.code}' + (f': {_ai_scrub(str(msg)[:200], rahasia)}' if msg else '.'))
+        raise AiError(f'API error HTTP {e.code}' + (f': {_ai_scrub(str(msg)[:600], rahasia)}' if msg else '.'))
     except (urllib.error.URLError, OSError) as e:
         raise AiError(f'API not reachable ({type(getattr(e, "reason", e)).__name__}).')
     except ValueError:
         raise AiError('API answered with something that is not JSON.')
+
+
+def _ai_fewer_tokens(message: str, asked: int):
+    """The output-token limit a provider names when it refuses `asked`, else None. Understands an output cap
+    ("max_tokens: 100000 > 64000") and a context window ("maximum context length is 32768 tokens ... 523 in the
+    messages"), where the room left after the input is used."""
+    import re
+    m = str(message or '')
+    if 'HTTP 400' not in m or 'token' not in m.lower():
+        return None
+    ctx = re.search(r'context (?:length|window)[^0-9]{0,20}(\d{3,8})', m, re.I)
+    inp = (re.search(r'(\d{1,8}) in the messages', m, re.I)
+           or re.search(r'(\d{1,8}) (?:input|prompt) tokens', m, re.I)
+           or re.search(r'(?:input|prompt)[^0-9]{0,20}(\d{1,8}) tokens', m, re.I))
+    if ctx and inp:
+        room = int(ctx.group(1)) - int(inp.group(1)) - 64
+        return room if 0 < room < int(asked) else None
+    numbers = [int(x) for x in re.findall(r'\d{3,7}', m) if 0 < int(x) < int(asked)]
+    return max(numbers) if numbers else None
+
+
+def _ai_http_tokens(send, max_tokens: int):
+    """send(max_tokens); when the provider refuses that many output tokens for the model, ask again with the limit it
+    names (up to 3 tries, each smaller; the "Answer length" default is generous and models differ)."""
+    asked = int(max_tokens)
+    for _ in range(3):
+        try:
+            return send(asked)
+        except AiError as e:
+            fewer = _ai_fewer_tokens(str(e), asked)
+            if fewer is None:
+                raise
+            asked = fewer
+    return send(asked)
 
 
 def ai_run_api(system: str, user: str, settings: dict, http=None, key: str = None) -> str:
@@ -255,20 +290,22 @@ def ai_run_api(system: str, user: str, settings: dict, http=None, key: str = Non
         raise AiError('Set the model name in Settings → Own API key.')
     if api['provider'] == 'anthropic':
         base = api.get('base_url') or ai_providers()['anthropic_url']
-        r = http(base + '/v1/messages', {'x-api-key': key, 'anthropic-version': '2023-06-01'},
-                 dict({'model': api['model'], 'max_tokens': settings['max_tokens'],
-                       'messages': [{'role': 'user', 'content': user}]}, **({'system': system} if system else {})),
-                 settings['timeout'])
+        r = _ai_http_tokens(lambda mt: http(
+            base + '/v1/messages', {'x-api-key': key, 'anthropic-version': '2023-06-01'},
+            dict({'model': api['model'], 'max_tokens': mt,
+                  'messages': [{'role': 'user', 'content': user}]}, **({'system': system} if system else {})),
+            settings['timeout']), settings['max_tokens'])
         parts = r.get('content') if isinstance(r, dict) else None
         text = ''.join(p.get('text') or '' for p in parts if isinstance(p, dict)) if isinstance(parts, list) else ''
     else:
         if not api.get('base_url'):
             raise AiError('Set the base URL of the OpenAI-compatible endpoint (e.g. https://host/v1).')
-        r = http(api['base_url'] + '/chat/completions', {'Authorization': 'Bearer ' + key},
-                 {'model': api['model'], 'max_tokens': settings['max_tokens'],
-                  'messages': ([{'role': 'system', 'content': system}] if system else [])
-                  + [{'role': 'user', 'content': user}]},
-                 settings['timeout'])
+        r = _ai_http_tokens(lambda mt: http(
+            api['base_url'] + '/chat/completions', {'Authorization': 'Bearer ' + key},
+            {'model': api['model'], 'max_tokens': mt,
+             'messages': ([{'role': 'system', 'content': system}] if system else [])
+             + [{'role': 'user', 'content': user}]},
+            settings['timeout']), settings['max_tokens'])
         try:
             text = r['choices'][0]['message']['content'] or ''
         except (KeyError, IndexError, TypeError):
@@ -286,7 +323,7 @@ def ai_nirina_ready(c: 'Client', store: 'LocalStore') -> tuple:
     if not c.token():
         return False, 'Not connected to NIRINA.'
     try:
-        r = c.call('GET', 'status', timeout=3.0)
+        r = c.call('GET', 'status', timeout=float(param('ai_status_timeout')))
     except NotPaired:
         return False, 'Not connected to NIRINA.'
     except Exception:

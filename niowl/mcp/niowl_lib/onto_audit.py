@@ -16,10 +16,10 @@ from collections import defaultdict
 from typing import Any, Dict, List, Set, Tuple
 
 from . import onto as O
+from .params import param
 
 _HIERARCHY = ('is_a', 'part_of')
 _COMPATIBLE = frozenset(('same_as', 'is_a', 'part_of', 'fixes'))
-_max_issues = 200
 
 _STALE_WHERE = (
     "e.ref LIKE 'loc.%' AND NOT EXISTS ("
@@ -151,11 +151,12 @@ def audit(store) -> Dict[str, Any]:
     issues: List[Dict[str, Any]] = []
     counts = {'error': 0, 'warning': 0, 'info': 0}
     truncated = False
+    max_issues = int(param('onto_audit_max_issues'))
 
     def record(code: str, level: str, title: str, objects: List[str], hint: str) -> None:
         nonlocal truncated
         counts[level] = counts.get(level, 0) + 1
-        if len(issues) < _max_issues:
+        if len(issues) < max_issues:
             issues.append({'code': code, 'level': level, 'title': title, 'objects': objects, 'hint': hint})
         else:
             truncated = True
@@ -263,6 +264,7 @@ def audit(store) -> Dict[str, Any]:
         'info': counts['info'],
         'stale_evidence': len(stale),
         'truncated': truncated,
+        'max_issues': max_issues,
     }
     return {'ok': counts['error'] == 0, 'issues': issues, 'summary': summary}
 
