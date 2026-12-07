@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "niowl": {
+      "command": "python",
+      "args": ["-I", "-B", "${PLUGIN_ROOT}/mcp/niowl_mcp.py", "--client", "agy"],
+      "env": {}
+    }
+  }
+}

@@ -258,7 +258,14 @@ class Installer:
             shutil.rmtree(new)
         (new / '.claude-plugin').mkdir(parents=True)
         shutil.copy2(src_market, new / '.claude-plugin' / 'marketplace.json')
-        shutil.copytree(src_plugin, new / 'niowl', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+
+        def _ignore_claude(folder, names):
+            drop = {n for n in names if n == '__pycache__' or n.endswith('.pyc')}
+            if Path(folder) == src_plugin:
+                drop |= {'.antigravity-plugin', 'mcp_config.json', 'hooks.json'}
+            return drop
+
+        shutil.copytree(src_plugin, new / 'niowl', ignore=_ignore_claude)
         write_json(new / 'niowl' / '.mcp.json', {'mcpServers': {'niowl': {
             'command': self.python, 'args': ['-I', '-B', str(self.mcp_script), '--client', 'claude-code'], 'env': {}}}})
         hooks = {'hooks': {
@@ -383,15 +390,17 @@ class Installer:
         def _ignore(folder, names):
             drop = {n for n in names if n == '__pycache__' or n.endswith('.pyc')}
             if Path(folder) == src_plugin:
-                drop |= {'.claude-plugin', '.mcp.json', 'hooks'}
+                drop |= {'.claude-plugin', '.antigravity-plugin', '.mcp.json', 'hooks'}
             return drop
 
         shutil.copytree(src_plugin, new, ignore=_ignore)
-        src_meta = json.loads((src_plugin / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
-        meta = {k: src_meta[k] for k in ('name', 'version', 'description', 'author', 'homepage', 'repository')
+        agy_src_meta = src_plugin / '.antigravity-plugin' / 'plugin.json'
+        src_meta = json.loads((agy_src_meta if agy_src_meta.is_file() else src_plugin / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
+        meta = {k: src_meta[k] for k in ('$schema', 'name', 'displayName', 'version', 'description', 'logo',
+                                         'suggestedPrompts', 'author', 'homepage', 'repository', 'license', 'keywords')
                 if k in src_meta}
         meta.setdefault('name', 'niowl')
-        if (new / 'ui' / 'niowl_ikon.png').is_file():
+        if 'logo' not in meta and (new / 'ui' / 'niowl_ikon.png').is_file():
             meta['logo'] = 'ui/niowl_ikon.png'
         write_json(new / 'plugin.json', meta)
         write_json(new / 'mcp_config.json', {'mcpServers': {'niowl': self._agy_entry()}})
@@ -413,9 +422,14 @@ class Installer:
             old = plugins_root / 'niowl.niowl-old'
             if old.exists() and not is_link(old):
                 shutil.rmtree(old)
-            os.replace(self.agy_plugin_dir, old)
-            os.replace(new, self.agy_plugin_dir)
-            shutil.rmtree(old)
+            try:
+                os.replace(self.agy_plugin_dir, old)
+                os.replace(new, self.agy_plugin_dir)
+                shutil.rmtree(old)
+            except PermissionError:
+                # On Windows a running agy MCP server can hold the directory handle; sync files in place instead.
+                _sync_tree_in_place(new, self.agy_plugin_dir)
+                shutil.rmtree(new, ignore_errors=True)
         else:
             os.replace(new, self.agy_plugin_dir)
         return changed, version
@@ -582,6 +596,33 @@ def _tree_digest(root: Path, skip=()) -> dict:
         if p.is_file() and p.name not in skip:
             out[str(p.relative_to(root))] = p.read_bytes()
     return out
+
+
+def _sync_tree_in_place(src: Path, dst: Path) -> None:
+    """Copy files from src into an existing dst folder and prune removed files (Windows live-update fallback)."""
+    keep = set()
+    for p in sorted(src.rglob('*')):
+        rel = p.relative_to(src)
+        target = dst / rel
+        if p.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif p.is_file():
+            keep.add(rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, target)
+    for p in sorted(dst.rglob('*'), reverse=True):
+        rel = p.relative_to(dst)
+        if p.is_file() and rel not in keep:
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        elif p.is_dir():
+            try:
+                if not any(p.iterdir()):
+                    p.rmdir()
+            except OSError:
+                pass
 
 
 # ---------------------------------------------------------------------------------------------- CLI

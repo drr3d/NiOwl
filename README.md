@@ -147,21 +147,37 @@ commands.
 This uses the generic `niowl/.mcp.json` and `hooks.json`, which start `python` from your `PATH` (or `NIOWL_PYTHON`).
 Use it when `python` resolves to Python 3.8+; otherwise use the installer, which records an absolute interpreter path.
 
-### Antigravity CLI (agy)
+### Antigravity CLI (agy) — recommended: installer
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 agy
+git clone https://github.com/drr3d/NiOwl.git
+cd NiOwl
+powershell -ExecutionPolicy Bypass -File install.ps1 agy        # Windows
 ```
 
 ```sh
-sh install.sh agy
+git clone https://github.com/drr3d/NiOwl.git
+cd NiOwl
+sh install.sh agy                                               # macOS / Linux / Git Bash
 ```
 
 This installs a native Antigravity plugin into `~/.gemini/config/plugins/niowl/` containing the plugin manifest
-(`plugin.json` with icon), the `niowl` MCP server (`mcp_config.json`, `--client agy`), all 5 skills (`skills/`),
-always-on NiOwl rules (`rules/AGENTS.md`), and both lifecycle hooks (`hooks.json`: `SessionStart` + opt-in `Stop`).
-Global `~/.gemini/config/mcp_config.json` is left untouched (upgrading from an older skill-link install cleans up the
-old links and entry automatically). Restart `agy` afterwards, or check with `agy plugin list`.
+(`plugin.json` with icon and starter prompts), the `niowl` MCP server (`mcp_config.json`, `--client agy`, with the
+absolute Python interpreter path), all 5 skills (`skills/`), always-on NiOwl rules (`rules/AGENTS.md`), and both
+lifecycle hooks (`hooks.json`: `SessionStart` + opt-in `Stop`). Global `~/.gemini/config/mcp_config.json` is left
+untouched (upgrading from an older skill-link install cleans up the old links and entry automatically). Restart `agy`
+afterwards, or check with `agy plugin list`.
+
+### Antigravity CLI (agy) — directly from GitHub
+
+```sh
+agy plugin install https://github.com/drr3d/NiOwl/tree/main/niowl
+```
+
+This installs the native Antigravity plugin directly from `niowl/` using `niowl/.antigravity-plugin/plugin.json`,
+`niowl/mcp_config.json` (`${PLUGIN_ROOT}`), `niowl/hooks.json`, `niowl/rules/AGENTS.md`, and `niowl/skills/`, which
+start `python` from your `PATH`. Use it when `python` resolves to Python 3.8+; otherwise use the installer above, which
+records an absolute interpreter path.
 
 ### Several Claude Code accounts on one PC
 
@@ -354,10 +370,13 @@ legacy skill links or MCP entry). Your notes stay in `niowl.db` until you delete
 
 ```
 .claude-plugin/marketplace.json   Claude Code marketplace "niowl" (one plugin, source ./niowl)
-niowl/                            the plugin (one source for every host)
-  .claude-plugin/plugin.json
-  .mcp.json                       MCP server "niowl" (generic; the installer writes the real interpreter path)
-  hooks/hooks.json                SessionStart (on) + Stop "suggest saving" (off unless opted in)
+niowl/                            the plugin (one source for Claude Code and Antigravity)
+  .claude-plugin/plugin.json      Claude Code plugin manifest
+  .antigravity-plugin/plugin.json Antigravity plugin manifest (displayName, logo, suggestedPrompts)
+  .mcp.json                       Claude Code MCP server "niowl" (generic; installer writes the real interpreter path)
+  mcp_config.json                 Antigravity MCP server "niowl" (${PLUGIN_ROOT}; installer writes the real interpreter path)
+  hooks/hooks.json                Claude Code hooks: SessionStart (on) + Stop "suggest saving" (off unless opted in)
+  hooks.json                      Antigravity hooks: SessionStart (on) + Stop "suggest saving" (off unless opted in)
   mcp/niowl_mcp.py                entry point (MCP server, local page server, pairing CLI, hooks); standard library only
   mcp/niowl_lib/                  the code, one module per area: config, client, fmt, store, params, topics,
                                   page / page_api / page_server, ai_config / ai_engines / ai_jobs,

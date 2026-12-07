@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "niowl",
+  "displayName": "NiOwl",
+  "version": "0.7.2",
+  "description": "Searchable memory and ontology for coding agents: save findings and artifacts on this PC, search before re-investigating, and optionally sync with NIRINA.",
+  "logo": "ui/niowl_ikon.png",
+  "suggestedPrompts": [
+    "Search NiOwl for what we found earlier about this module",
+    "Open the NiOwl local page to browse notes and ontology",
+    "Save our latest finding to NiOwl with evidence and sources"
+  ],
+  "author": {
+    "name": "NIRINA"
+  },
+  "homepage": "https://github.com/drr3d/NiOwl",
+  "repository": "https://github.com/drr3d/NiOwl",
+  "license": "MIT",
+  "keywords": [
+    "nirina",
+    "niowl",
+    "knowledge",
+    "search",
+    "notes",
+    "ontology",
+    "mcp"
+  ]
+}
