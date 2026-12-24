@@ -185,6 +185,21 @@ Each Claude Code account has its own configuration folder (`CLAUDE_CONFIG_DIR`),
 folder. Run the two `/plugin` commands once in each account. All accounts of the same OS user share the same NiOwl
 notes, because the store lives in your user folder, not in the Claude folder.
 
+### Gemini Desktop / HTTP MCP clients
+
+To connect **Gemini Desktop** or any other Streamable HTTP MCP client, run the zero-dependency HTTP bridge in
+[`http_mcp/`](http_mcp/README.md). It exposes only the seven NiOwl memory tools (no shell or file-editing tools),
+shares the same local `niowl.db` across all clients, and can reuse an existing CLI NIRINA pairing with `--client agy`
+or `--client claude-code`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File http_mcp\start.ps1 --client agy --tunnel tailscale
+```
+
+```sh
+sh http_mcp/start.sh --client claude-code --tunnel tailscale
+```
+
 ## Using NiOwl
 
 You rarely call NiOwl yourself; the skills tell the agent when to use it. Typical prompts:
@@ -394,6 +409,10 @@ niowl/                            the plugin (one source for Claude Code and Ant
   ui/                             the local page (index.html, app.js, views.js, onto.js, settings.js, niowl.css, logo
                                   PNGs; no build step)
 assets/niowl.png                  the NiOwl mascot, full resolution
+http_mcp/                         optional Streamable HTTP MCP bridge for Gemini Desktop & HTTP clients (stdlib only)
+  niowl_http_mcp.py               stateless JSON-RPC 2.0 HTTP server (7 memory tools only, token auth, tunnel helpers)
+  start.ps1 / start.sh            thin launchers that find Python 3.8+ and run niowl_http_mcp.py
+  README.md                       setup, pairing, options, and security notes
 install.ps1 / install.sh          thin wrappers that find Python and run installer/niowl_install.py
 installer/niowl_install.py        install / uninstall / update / status / pair
 ```
