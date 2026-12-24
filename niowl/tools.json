@@ -146,7 +146,7 @@
           },
           "artifact_url": {
             "type": "string",
-            "description": "Link of a published artifact (e.g. claude.ai/artifact/...)."
+            "description": "Link of a published artifact (e.g. https://...)."
           },
           "file": {
             "type": "string",

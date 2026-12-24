@@ -6,9 +6,8 @@ argument-hint: "[note or what to save]"
 
 # /niowl-save
 
-Save a note to NiOwl from the last answer, or from the text the user gave with this command (in Claude Code it is
-`$ARGUMENTS`; elsewhere, take it from the user's message). In Claude Code the command is `/niowl:niowl-save` (or
-`/niowl-save`).
+Save a note to NiOwl from the last answer, or from the text the user gave with this command (from `$ARGUMENTS` when
+provided, otherwise from the user's message). Invoke as `/niowl-save` (or `/niowl:niowl-save`).
 
 ## Steps
 
@@ -28,7 +27,7 @@ Save a note to NiOwl from the last answer, or from the text the user gave with t
 ## Saving an artifact
 
 When the thing to keep is an artifact you published (a page, report or plan with a link such as
-`https://claude.ai/artifact/...`):
+`https://example.com/artifact/...`):
 
 1. `title`: the artifact's name (may be left empty: the page title is used). `body`: what it is for, then a compact
    summary of its main content as a short list (the steps with their key commands, the decisions, the numbers that

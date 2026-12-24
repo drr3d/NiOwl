@@ -124,7 +124,7 @@ def ui_api(c: 'Client', store: 'LocalStore', method: str, path: str, query: dict
             return 400, dict({'error': str(e)}, **({'field': e.field} if getattr(e, 'field', '') else {}))
     if path == '/api/sync':
         if not c.token():
-            return 409, {'error': 'Not connected to NIRINA. In Claude, ask to run niowl_status to pair (NIRINA must run).'}
+            return 409, {'error': 'Not connected to NIRINA. Ask your agent to run niowl_status to pair (NIRINA must run).'}
         if _ui_nirina_state(c, store, fresh=True) == 'offline':
             return 503, {'error': 'NIRINA is not running right now. Waiting notes are copied when it runs again.'}
         return 200, sync_notes(c, store)

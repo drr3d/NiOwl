@@ -6,8 +6,8 @@ argument-hint: "<question>"
 
 # /niowl-ask
 
-Answer the question the user gave with this command (in Claude Code it is `$ARGUMENTS`; elsewhere, take it from the
-user's message). In Claude Code the command is `/niowl:niowl-ask` (or `/niowl-ask`).
+Answer the question the user gave with this command (from `$ARGUMENTS` when provided, otherwise from the
+user's message). Invoke as `/niowl-ask` (or `/niowl:niowl-ask`).
 
 1. Call `niowl_ask` with `question` = the question above (default `mode` = `sources`). It returns the top sources as
    numbered excerpts (e.g. `[1]`, `[2]`) and the citation rules. NIRINA spends no LLM tokens in this mode: you write the answer.

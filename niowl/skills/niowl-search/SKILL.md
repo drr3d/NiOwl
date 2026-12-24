@@ -6,8 +6,8 @@ argument-hint: "<query>"
 
 # /niowl-search
 
-Search NiOwl for the words the user gave with this command (in Claude Code they are `$ARGUMENTS`; elsewhere, take
-them from the user's message). In Claude Code the command is `/niowl:niowl-search` (or `/niowl-search`).
+Search NiOwl for the words the user gave with this command (from `$ARGUMENTS` when provided, otherwise from the
+user's message). Invoke as `/niowl-search` (or `/niowl:niowl-search`).
 
 1. Call `niowl_search` with `query` = the words above (keep table, file and function names exactly as written),
    `source` = `all`, `limit` = 8. If the user asked for saved answers only or the Knowledge Base only, use `saved` or

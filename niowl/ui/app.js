@@ -10,7 +10,8 @@ const KEY = new URLSearchParams(location.hash.slice(1)).get('k') || '';
 const OPEN = '\u0002', CLOSE = '\u0003';
 const S = {kind: '', project: '', sort: '', q: '', hits: [], words: [], current: '', more: false, status: null, seq: 0,
   since: '', until: '', remote: [], remoteNote: '', view: 'search', focus: -1, rev: '', concepts: [], also: [],
-  conceptsOpen: true};
+  conceptsOpen: true, listScroll: null};
+const isNarrow = () => typeof matchMedia === 'function' && matchMedia('(max-width: 860px)').matches;
 
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
@@ -66,44 +67,172 @@ function marked(text, words) {
   return frag;
 }
 
-// ---- small markdown (headings, lists, code, bold, inline code); everything else as text
-function inline(text, words) {
+// ---- small markdown (headings, lists, blockquotes, fenced code, bold, italic, inline code); DOM only
+function findInlineClose(s, from, delim) {
+  let i = from;
+  while (i < s.length) {
+    if (s[i] === '`') {
+      let n = 1;
+      while (s[i + n] === '`') n++;
+      const tick = '`'.repeat(n);
+      let k = s.indexOf(tick, i + n);
+      while (k >= 0 && (s[k - 1] === '`' || s[k + n] === '`')) k = s.indexOf(tick, k + 1);
+      if (k >= 0) { i = k + n; continue; }
+      i += n; continue;
+    }
+    if (delim === '*' && s[i] === '*' && s[i + 1] === '*' && i + 2 < s.length && !/\s/.test(s[i + 2])) {
+      const end = findInlineClose(s, i + 2, '**');
+      if (end >= 0) { i = end + 2; continue; }
+    }
+    if (s.startsWith(delim, i) && i > from && !/\s/.test(s[i - 1])) {
+      if (delim === '**' && s[i + 2] === '*') { i++; continue; }
+      if (delim === '*' && s[i + 1] === '*') { i += 2; continue; }
+      return i;
+    }
+    i++;
+  }
+  return -1;
+}
+function renderInline(text, leaf) {
   const frag = document.createDocumentFragment();
-  String(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/g).forEach(part => {
-    if (/^`[^`]+`$/.test(part)) frag.append(el('code', {text: part.slice(1, -1)}));
-    else if (/^\*\*[^*]+\*\*$/.test(part)) frag.append(el('b', {}, marked(part.slice(2, -2), words)));
-    else frag.append(marked(part, words));
-  });
+  const s = String(text || '');
+  let i = 0, buf = '';
+  const flush = () => { if (buf) { frag.append(leaf(buf)); buf = ''; } };
+  while (i < s.length) {
+    if (s[i] === '`') {
+      let n = 1;
+      while (s[i + n] === '`') n++;
+      const tick = '`'.repeat(n);
+      let k = s.indexOf(tick, i + n);
+      while (k >= 0 && (s[k - 1] === '`' || s[k + n] === '`')) k = s.indexOf(tick, k + 1);
+      if (k > i + n) {
+        flush();
+        let raw = s.slice(i + n, k);
+        if (n > 1 && raw.length >= 2 && raw.startsWith(' ') && raw.endsWith(' ') && raw.trim()) raw = raw.slice(1, -1);
+        frag.append(el('code', {text: raw}));
+        i = k + n; continue;
+      }
+      buf += tick; i += n; continue;
+    }
+    if (s[i] === '*' && s[i + 1] === '*' && i + 2 < s.length && !/\s/.test(s[i + 2])) {
+      const k = findInlineClose(s, i + 2, '**');
+      if (k > i + 2) {
+        flush();
+        frag.append(el('b', {}, renderInline(s.slice(i + 2, k), leaf)));
+        i = k + 2; continue;
+      }
+    }
+    if (s[i] === '*' && s[i + 1] !== '*' && i + 1 < s.length && !/\s/.test(s[i + 1])) {
+      const k = findInlineClose(s, i + 1, '*');
+      if (k > i + 1) {
+        flush();
+        frag.append(el('em', {}, renderInline(s.slice(i + 1, k), leaf)));
+        i = k + 1; continue;
+      }
+    }
+    buf += s[i++];
+  }
+  flush();
   return frag;
 }
-function markdown(text, words) {
+function stripCodeIndent(lines, indent) {
+  if (!indent) return lines.join('\n');
+  const re = new RegExp(`^[ \\t]{1,${indent.length}}`);
+  return lines.map(l => (l.startsWith(indent) ? l.slice(indent.length) : l.replace(re, ''))).join('\n');
+}
+function renderBlocks(text, inlineFn, hShift, hMax) {
   const root = document.createDocumentFragment();
   const lines = String(text || '').replace(/\r/g, '').split('\n');
-  let list = null, code = null, para = [];
-  const flush = () => { if (para.length) { root.append(el('p', {}, inline(para.join(' '), words))); para = []; } };
+  let lists = [], code = null, para = [], paraTarget = root, quote = [];
+  const flushPara = () => {
+    if (para.length) { paraTarget.append(el('p', {}, inlineFn(para.join(' ')))); para = []; }
+    paraTarget = root;
+  };
+  const flushQuote = () => {
+    if (quote.length) {
+      root.append(el('blockquote', {}, renderBlocks(quote.join('\n'), inlineFn, hShift, hMax)));
+      quote = [];
+    }
+  };
+  const flushCode = () => {
+    if (code !== null) {
+      code.target.append(el('pre', {}, el('code', {text: stripCodeIndent(code.lines, code.indent)})));
+      code = null;
+    }
+  };
+  const popTo = indentLen => {
+    while (lists.length && lists[lists.length - 1].indent >= indentLen) lists.pop();
+  };
   for (const line of lines) {
     if (code !== null) {
-      if (/^```/.test(line)) { root.append(el('pre', {}, el('code', {text: code.join('\n')}))); code = null; }
-      else code.push(line);
+      const close = line.match(/^[ \t]*(`{3,})[ \t]*$/);
+      if (close && close[1].length >= code.ticks) flushCode();
+      else code.lines.push(line);
       continue;
     }
-    if (/^```/.test(line)) { flush(); list = null; code = []; continue; }
+    const fence = line.match(/^([ \t]*)(`{3,})([^`]*)$/);
+    if (fence) {
+      flushPara(); flushQuote();
+      let target = root;
+      if (fence[1].length && lists.length) {
+        popTo(fence[1].length);
+        if (lists.length && lists[lists.length - 1].el.lastElementChild) target = lists[lists.length - 1].el.lastElementChild;
+      } else {
+        lists = [];
+      }
+      code = {lines: [], indent: fence[1], ticks: fence[2].length, target};
+      continue;
+    }
+    const bq = line.match(/^\s*>\s?(.*)$/);
+    if (bq) { flushPara(); lists = []; quote.push(bq[1]); continue; }
+    flushQuote();
     const h = line.match(/^(#{1,4})\s+(.*)$/);
-    if (h) { flush(); list = null; root.append(el('h' + Math.min(4, h[1].length + 1), {}, inline(h[2], words))); continue; }
-    const li = line.match(/^\s*[-*]\s+(.*)$/);
-    if (li) { flush(); if (!list) { list = el('ul'); root.append(list); } list.append(el('li', {}, inline(li[1], words))); continue; }
-    if (!line.trim()) { flush(); list = null; continue; }
-    list = null; para.push(line.trim());
+    if (h) { flushPara(); lists = []; root.append(el('h' + Math.min(hMax, h[1].length + hShift), {}, inlineFn(h[2]))); continue; }
+    const ul = line.match(/^([ \t]*)[-*]\s+(.*)$/);
+    const ol = ul ? null : line.match(/^([ \t]*)(\d+)[.)]\s+(.*)$/);
+    if (ul || ol) {
+      flushPara();
+      const tag = ul ? 'ul' : 'ol';
+      const indentLen = (ul ? ul[1] : ol[1]).length;
+      const body = ul ? ul[2] : ol[3];
+      const startNum = ol ? Number(ol[2]) : 1;
+      while (lists.length && lists[lists.length - 1].indent > indentLen) lists.pop();
+      if (lists.length && lists[lists.length - 1].indent === indentLen && lists[lists.length - 1].tag !== tag) lists.pop();
+      if (!lists.length || lists[lists.length - 1].indent < indentLen) {
+        const nl = el(tag, tag === 'ol' && startNum > 1 ? {start: startNum} : {});
+        const parent = (lists.length && lists[lists.length - 1].el.lastElementChild) || root;
+        parent.append(nl);
+        lists.push({el: nl, tag, indent: indentLen});
+      }
+      lists[lists.length - 1].el.append(el('li', {}, inlineFn(body)));
+      continue;
+    }
+    if (!line.trim()) { flushPara(); lists = []; continue; }
+    const lead = line.match(/^([ \t]+)/);
+    if (lead && lists.length) {
+      popTo(lead[1].length);
+      const li = lists.length && lists[lists.length - 1].el.lastElementChild;
+      if (li) {
+        if (para.length && paraTarget !== li) flushPara();
+        paraTarget = li; para.push(line.trim());
+        continue;
+      }
+    }
+    if (para.length && paraTarget !== root) flushPara();
+    lists = []; paraTarget = root; para.push(line.trim());
   }
-  if (code !== null) root.append(el('pre', {}, el('code', {text: code.join('\n')})));
-  flush();
+  flushCode();
+  flushQuote();
+  flushPara();
   return root;
 }
+function inline(text, words) { return renderInline(text, s => marked(s, words)); }
+function markdown(text, words) { return renderBlocks(text, s => inline(s, words), 1, 4); }
 
 // ---- views
 const main = () => $('main');
 function goHome() {
-  S.q = ''; $('q').value = ''; closeReader(false); aiClose(); $('ai-run').hidden = true;
+  S.q = ''; $('q').value = ''; S.listScroll = null; closeReader(false); aiClose(); $('ai-run').hidden = true;
   main().classList.add('home'); loadRecent();
 }
 function goResults() { main().classList.remove('home'); }
@@ -119,7 +248,7 @@ async function loadStatus() {
     p.className = 'pill' + (st === 'online' ? ' on' : st === 'offline' ? ' off' : '');
     p.title = st === 'online' ? 'NIRINA is running; new notes are copied to it.'
       : st === 'offline' ? 'Paired with NIRINA, but NIRINA is not running. Notes stay on this PC and are copied when it runs again.'
-        : 'Notes stay on this PC. With NIRINA on this PC, ask Claude to run niowl_status to connect.';
+        : 'Notes stay on this PC. With NIRINA on this PC, ask your agent to run niowl_status to connect.';
     $('sync').hidden = st === 'unpaired';
     $('sync').disabled = st !== 'online';
     $('sync').title = st === 'online' ? 'Copy waiting notes to NIRINA now' : 'NIRINA is not running';
@@ -143,13 +272,14 @@ function fail(e) {
     goResults();
     $('results').replaceChildren(el('div', {class: 'empty'}, el('img', {class: 'glyph', src: 'niowl_logo.png', alt: ''}),
       el('h2', {text: 'This address has no NiOwl key'}),
-      el('p', {text: 'Your notes are safe on this PC. Open the full link (it ends with #k=...): ask Claude to open the NiOwl page, '
+      el('p', {text: 'Your notes are safe on this PC. Open the full link (it ends with #k=...): ask your agent to open the NiOwl page, '
         + 'or run the NiOwl "ui" command. Bookmark that link to come back any time.'})));
   } else toast(e.message, true);
 }
 
 // ---- search
-async function search(append = false) {
+async function search(append = false, keepReader = false) {
+  if (!append && !keepReader && isNarrow() && !$('reader').hidden) closeReader(false);
   const seq = ++S.seq;
   const PAGE = UI.ui_results_page;
   const params = new URLSearchParams({q: S.q, limit: String(append ? S.hits.length + PAGE : PAGE)});
@@ -211,7 +341,7 @@ function drawResults() {
     box.replaceChildren(conceptPanel() || '', el('div', {class: 'empty'}, el('img', {class: 'glyph', src: 'niowl_logo.png', alt: ''}),
       el('h2', {text: S.q ? `No notes match "${S.q}"` : 'No notes yet'}),
       el('p', {text: S.q ? 'Try other words, fewer words, or another filter.' :
-        'Save findings from Claude with "save this to NiOwl", or add one with New note.'})));
+        'Save findings from your agent with "save this to NiOwl", or add one with New note.'})));
     return;
   }
   const paired = S.status && S.status.nirina.paired;
@@ -243,12 +373,14 @@ function focusHit(i, move = true) {
 
 // ---- reader
 async function openItem(id, refresh = false) {
+  const r = $('reader'), wasOpen = !r.hidden;
+  if (!refresh && !wasOpen && isNarrow()) S.listScroll = window.scrollY;
   S.current = id;
   if (!refresh) drawResults();
   try {
     const n = await api('/api/item?id=' + encodeURIComponent(id));
     if (S.current !== id) return;
-    const r = $('reader'), keep = refresh ? r.scrollTop : 0;
+    const keep = refresh ? r.scrollTop : 0;
     r.hidden = false; document.querySelector('.layout').classList.add('reading');
     const links = (n.sources || []).map(s => /^https?:\/\//i.test(s) ? el('a', {href: s, target: '_blank', rel: 'noreferrer noopener', text: s}) : s);
     const chip = (t, cls) => el('button', {class: 'chip ' + cls, type: 'button', title: `Search "${t}"`, text: t, onclick: () => runSearch(t)});
@@ -259,6 +391,8 @@ async function openItem(id, refresh = false) {
       el('ul', {}, ...n.related.map(x => el('li', {}, el('button', {class: 'link', type: 'button', text: x.title, onclick: () => openItem(x.id)}),
         el('span', {class: 'muted small', text: ` ${Math.round(x.score * 100)}%`}))))) : null;
     r.replaceChildren(
+      el('div', {class: 'reader-bar'},
+        el('button', {class: 'quiet reader-back', type: 'button', text: '← Back to results', onclick: () => closeReader()})),
       el('button', {class: 'quiet close', type: 'button', 'aria-label': 'Close', text: '✕', onclick: () => closeReader()}),
       el('h1', {}, marked(n.title, S.words)),
       n.remote ? el('div', {class: 'meta'}, el('span', {class: 'tag ok', text: REMOTE_KIND[n.kind] || 'NIRINA'}),
@@ -279,6 +413,11 @@ async function openItem(id, refresh = false) {
         n.remote ? null : el('button', {class: 'quiet danger', type: 'button', text: 'Delete', onclick: () => askDelete(n)})),
       el('div', {class: 'doc'}, markdown(n.body, S.words)), related);
     r.scrollTop = keep;
+    if (!refresh && isNarrow()) {
+      const topH = (document.querySelector('.top') || {}).offsetHeight || 60;
+      const y = r.getBoundingClientRect().top + window.scrollY - topH - 10;
+      window.scrollTo({top: Math.max(0, y), behavior: 'auto'});
+    }
     clearTimeout(S.itemPoll);              // topics are being recomputed: fill keywords + related when ready
     if (n.updating && !n.remote) S.itemPoll = setTimeout(() => { if (S.current === id && !r.hidden) openItem(id, true); }, UI.ui_poll_ms);
   } catch (e) { if (!refresh) fail(e); }
@@ -304,8 +443,13 @@ function downloadMd(n) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function closeReader(redraw = true) {
+  const wasOpen = !$('reader').hidden;
   S.current = ''; $('reader').hidden = true; document.querySelector('.layout').classList.remove('reading');
   if (redraw) drawResults();
+  if (wasOpen && redraw && isNarrow() && typeof S.listScroll === 'number') {
+    const y = S.listScroll; S.listScroll = null;
+    window.scrollTo({top: y, behavior: 'auto'});
+  }
 }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('Copied.'); } catch { toast('Copy is not available in this browser.', true); }
@@ -394,7 +538,7 @@ $('sync').onclick = async () => {
   try {
     const r = await api('/api/sync', {});
     toast(`Synced: ${r.pushed} copied, ${r.deleted} deletions${r.error ? ' · ' + r.error : ''}.`, !!r.error);
-    await loadStatus(); if (!main().classList.contains('home')) await search();
+    await loadStatus(); if (!main().classList.contains('home')) await search(false, true);
   } catch (e) { fail(e); }
 };
 $('theme').onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; };
@@ -418,36 +562,8 @@ function citeText(text, sources) {
   });
   return frag;
 }
-function answerInline(text, sources) {
-  const frag = document.createDocumentFragment();
-  String(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/g).forEach(part => {
-    if (/^`[^`]+`$/.test(part)) frag.append(el('code', {text: part.slice(1, -1)}));
-    else if (/^\*\*[^*]+\*\*$/.test(part)) frag.append(el('b', {}, citeText(part.slice(2, -2), sources)));
-    else frag.append(citeText(part, sources));
-  });
-  return frag;
-}
-function answerView(text, sources) {
-  const root = document.createDocumentFragment();
-  let list = null, code = null, para = [];
-  const flush = () => { if (para.length) { root.append(el('p', {}, answerInline(para.join(' '), sources))); para = []; } };
-  for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
-    if (code !== null) {
-      if (/^```/.test(line)) { root.append(el('pre', {}, el('code', {text: code.join('\n')}))); code = null; } else code.push(line);
-      continue;
-    }
-    if (/^```/.test(line)) { flush(); list = null; code = []; continue; }
-    const h = line.match(/^(#{1,4})\s+(.*)$/);
-    if (h) { flush(); list = null; root.append(el('h' + Math.min(5, h[1].length + 2), {}, answerInline(h[2], sources))); continue; }
-    const li = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)$/);
-    if (li) { flush(); if (!list) { list = el('ul'); root.append(list); } list.append(el('li', {}, answerInline(li[1], sources))); continue; }
-    if (!line.trim()) { flush(); list = null; continue; }
-    list = null; para.push(line.trim());
-  }
-  if (code !== null) root.append(el('pre', {}, el('code', {text: code.join('\n')})));
-  flush();
-  return root;
-}
+function answerInline(text, sources) { return renderInline(text, s => citeText(s, sources)); }
+function answerView(text, sources) { return renderBlocks(text, s => answerInline(s, sources), 2, 5); }
 function openSource(s) {
   if (!s.id) return;
   goResults();

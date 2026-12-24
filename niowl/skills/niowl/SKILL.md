@@ -17,7 +17,7 @@ reached through the NiOwl MCP server tools `niowl_status`, `niowl_search`, `niow
   module, error message, tool, client or design decision. One `niowl_search` call is cheap; re-investigating is not.
 - When the user asks what was found or decided before.
 - After a non-trivial finding (root cause, a verified query, a design decision, a gotcha), suggest saving it with
-  the niowl-save skill (in Claude Code: `/niowl:niowl-save`).
+  the niowl-save skill (`/niowl-save` or `/niowl:niowl-save`).
 - After publishing an artifact (a page, report, plan) the user wants to keep, offer to save it to NiOwl with its link
   and source file, so later sessions find it.
 

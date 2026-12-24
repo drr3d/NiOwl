@@ -7,7 +7,7 @@ html[data-theme=dark]{color-scheme:dark;--bg:#111a28;--surface:#1b2637;--ink:#e5
   --accent:#a0acff;--accent-bg:#2b355b;--green:#79ddbc;--green-bg:#193d38;--shadow:0 8px 28px #0003;--danger:#ff9ba4;
   --warn:#f0c46b;--hl:#f0c46b33;--hl-ink:#ffe1a3}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
 button,input,select,textarea{font:inherit}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 button{cursor:pointer;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);padding:8px 14px;font-weight:600;transition:background var(--tr),border-color var(--tr)}
@@ -83,12 +83,17 @@ mark{background:var(--hl);color:var(--hl-ink);border-radius:3px;padding:0 2px}
 .reader .actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .reader .actions a{text-decoration:none;border-radius:9px;padding:8px 14px;font-weight:600}
 .reader .src{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.reader-bar{display:none}
+.reader-back{padding:6px 10px;font-size:13px}
 .close{float:right;margin-left:8px}
 .doc{margin-top:12px;border-top:1px solid var(--line);padding-top:12px;overflow-wrap:anywhere}
 .doc h2,.doc h3,.doc h4{margin:18px 0 6px;line-height:1.3}.doc h2{font-size:17px}.doc h3{font-size:15px}.doc h4{font-size:14px}
-.doc p{margin:8px 0}.doc ul{margin:6px 0;padding-left:20px}
+.doc p{margin:8px 0}.doc ul,.doc ol{margin:6px 0;padding-left:22px}.doc li{margin:3px 0}.doc li>p{margin:4px 0}.doc li>pre{margin:6px 0}
+.doc blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--accent);background:var(--bg);border-radius:0 8px 8px 0;color:var(--muted)}
+.doc blockquote p{margin:2px 0}
 .doc code{font:12.5px ui-monospace,Consolas,monospace;background:var(--bg);padding:1px 5px;border-radius:4px}
-.doc pre{font:12.5px/1.5 ui-monospace,Consolas,monospace;background:var(--bg);padding:10px 12px;border-radius:9px;overflow-x:auto;white-space:pre}
+.doc pre{font:12.5px/1.5 ui-monospace,Consolas,monospace;background:var(--bg);padding:10px 12px;border-radius:9px;overflow-x:auto;white-space:pre;margin:8px 0}
+.doc pre code{padding:0;background:none;border-radius:0;font:inherit}
 
 /* dialogs + toast */
 dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:min(620px,calc(100vw - 32px));padding:24px;box-shadow:var(--shadow)}
@@ -106,10 +111,39 @@ dialog input,dialog textarea{width:100%;border:1px solid var(--line);border-radi
 }
 @media (max-width:860px){
   .brand-text small{display:none}
+  .search{padding:14px 12px 48px}
   .search.home{padding-top:6vh}.hero h1{font-size:22px}
+  .filters{gap:8px;margin:12px 0}
+  .filters select,label.date input{min-width:0;max-width:100%}
   .layout.reading{grid-template-columns:minmax(0,1fr)}
-  .reader{position:static;max-height:none}
+  .layout.reading .results{display:none}
+  .reader{position:static;max-height:none;overflow:visible;padding:16px 16px 20px;scroll-margin-top:calc(var(--top-h,60px) + 10px)}
+  .reader .close{display:none}
+  .reader-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:var(--top-h,60px);z-index:8;
+    margin:-16px -16px 12px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line);border-radius:var(--radius) var(--radius) 0 0}
   .filters-right{margin-left:0;width:100%;justify-content:space-between}
+}
+@media (max-width:600px){
+  .top{padding:8px 10px;gap:6px 8px}
+  .top-right{gap:4px}
+  .top-right button{padding:6px 9px;font-size:12.5px}
+  .top-right .icon{padding:5px 8px;font-size:16px}
+  .pill{font-size:11px;padding:3px 8px}
+  .search-box{padding:4px 4px 4px 12px;gap:4px}
+  .search-box input{font-size:14.5px;padding:8px 2px}
+  .search-box kbd{display:none}
+  .search-box button{padding:7px 14px;font-size:13px}
+  .filters .seg{width:100%}.filters .seg button{flex:1;padding:6px 8px}
+  .filters select{flex:1 1 140px}
+  label.date{flex:1 1 140px}label.date input{flex:1;min-width:0;width:100%}
+  .hit{padding:12px 13px}
+  .reader{padding:14px 13px 18px}
+  .reader-bar{margin:-14px -13px 10px;padding:9px 13px}
+  .reader h1{font-size:18px}
+  .reader .actions button,.reader .actions a{padding:6px 10px;font-size:13px}
+  .doc pre{padding:8px 10px;font-size:12px}
+  .view{padding:12px 12px 48px}
+  #toast{left:12px;right:12px;bottom:14px;max-width:none;text-align:center}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
@@ -120,7 +154,7 @@ dialog input,dialog textarea{width:100%;border:1px solid var(--line);border-radi
 .ai-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .ai-head .grow,.engine .grow{flex:1 1 auto;min-width:0}
 .ai-answer{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
-.ai-answer p,.ai-answer ul{margin:.4em 0}
+.ai-answer p,.ai-answer ul,.ai-answer ol{margin:.4em 0}
 .cite{border:0;background:var(--accent-bg);color:var(--accent);border-radius:4px;padding:0 4px;margin:0 1px;font-size:11px;
   font-weight:700;cursor:pointer;vertical-align:super;line-height:1.4}
 .cite:hover,.cite:focus-visible{filter:brightness(.95);outline:2px solid var(--accent);outline-offset:1px}
