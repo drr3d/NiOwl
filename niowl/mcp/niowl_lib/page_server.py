@@ -25,12 +25,14 @@ def ui_serve(c: 'Client', port: int = None, open_browser: bool = True, idle: flo
     key = ui_key()
     page = ui_page_path()
     last = [time.monotonic()]
-    csp = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    csp = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+           "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     static = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'),
               '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/views.js': ('views.js', 'text/javascript; charset=utf-8'),
               '/onto.js': ('onto.js', 'text/javascript; charset=utf-8'),
               '/settings.js': ('settings.js', 'text/javascript; charset=utf-8'),
+              '/mermaid_view.js': ('mermaid_view.js', 'text/javascript; charset=utf-8'),
+              '/mermaid.min.js': ('mermaid.min.js', 'text/javascript; charset=utf-8'),
               '/niowl.css': ('niowl.css', 'text/css; charset=utf-8'),
               '/niowl_logo.png': ('niowl_logo.png', 'image/png'), '/niowl_ikon.png': ('niowl_ikon.png', 'image/png')}
 

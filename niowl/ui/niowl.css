@@ -378,3 +378,19 @@ dialog .profile label.use input{width:18px;height:18px;accent-color:var(--accent
 .badge.concept{border-color:#8b5cf6;color:#8b5cf6}
 html[data-theme=dark] .concepts{border-left-color:#b39dfa}
 html[data-theme=dark] .badge.concept{border-color:#b39dfa;color:#b39dfa}
+
+/* ---- Mermaid diagrams in note reader & AI summaries */
+.mmd-card{margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.mmd-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;
+  padding:6px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
+.mmd-title{font-size:12px;font-weight:600;color:var(--muted)}
+.mmd-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.mmd-btn{padding:3px 8px;font-size:12px;border-radius:7px}
+.mmd-zoom{font:11.5px ui-monospace,Consolas,monospace;color:var(--muted);min-width:38px;text-align:center}
+.mmd-stage{overflow:auto;max-height:min(68vh,620px);padding:12px;cursor:grab;user-select:none;background:var(--bg)}
+.mmd-stage.panning{cursor:grabbing}
+.mmd-canvas{display:inline-flex;min-width:100%;justify-content:center;align-items:flex-start}
+.mmd-canvas svg{display:block;height:auto}
+.mmd-loading{padding:18px;font-size:12.5px;color:var(--muted)}
+.mmd-err{padding:8px 12px;font-size:12px;color:var(--danger);border-bottom:1px solid var(--line);background:var(--surface)}
+.doc .mmd-src,.ai-answer .mmd-src{margin:0;border-radius:0;border:0}

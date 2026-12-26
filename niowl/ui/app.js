@@ -5,6 +5,7 @@
 import {initViews, loadTopics, loadGraph, resetViews, topicColor, focusNode} from './views.js';
 import {initSettings, fillParams, paramValues, paramInput, UI, setUi} from './settings.js';
 import {initOnto, loadOnto, stopOnto} from './onto.js';
+import {createMermaidBlock, rerenderAllMermaid} from './mermaid_view.js';
 const $ = id => document.getElementById(id);
 const KEY = new URLSearchParams(location.hash.slice(1)).get('k') || '';
 const OPEN = '\u0002', CLOSE = '\u0003';
@@ -156,7 +157,12 @@ function renderBlocks(text, inlineFn, hShift, hMax) {
   };
   const flushCode = () => {
     if (code !== null) {
-      code.target.append(el('pre', {}, el('code', {text: stripCodeIndent(code.lines, code.indent)})));
+      const raw = stripCodeIndent(code.lines, code.indent);
+      if (code.lang === 'mermaid' && raw.trim()) {
+        code.target.append(createMermaidBlock(raw, {el, copy}));
+      } else {
+        code.target.append(el('pre', {}, el('code', {text: raw})));
+      }
       code = null;
     }
   };
@@ -180,7 +186,8 @@ function renderBlocks(text, inlineFn, hShift, hMax) {
       } else {
         lists = [];
       }
-      code = {lines: [], indent: fence[1], ticks: fence[2].length, target};
+      const lang = String(fence[3] || '').trim().split(/\s+/)[0].toLowerCase();
+      code = {lines: [], indent: fence[1], ticks: fence[2].length, lang, target};
       continue;
     }
     const bq = line.match(/^\s*>\s?(.*)$/);
@@ -541,7 +548,11 @@ $('sync').onclick = async () => {
     await loadStatus(); if (!main().classList.contains('home')) await search(false, true);
   } catch (e) { fail(e); }
 };
-$('theme').onclick = () => { const d = document.documentElement; d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark'; };
+$('theme').onclick = () => {
+  const d = document.documentElement;
+  d.dataset.theme = d.dataset.theme === 'dark' ? 'light' : 'dark';
+  rerenderAllMermaid();
+};
 document.addEventListener('keydown', e => {
   const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');
   if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]')) { e.preventDefault(); $('q').focus(); }
